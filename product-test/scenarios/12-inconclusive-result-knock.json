@@ -1,0 +1,27 @@
+{
+  "name": "a result that is marked as inconclusive gets a knock",
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/results",
+      "body": {
+        "identity": "event-1",
+        "startTime": "2026-11-20T08:00:00Z",
+        "inconclusive": true,
+        "text": "The agent could not find the cause."
+      }
+    }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "event-1",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the result is marked as inconclusive",
+      "text": "The agent could not find the cause."
+    }
+  ]
+}

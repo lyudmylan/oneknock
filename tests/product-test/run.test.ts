@@ -164,6 +164,92 @@ process.on("SIGTERM", () => process.exit(0));
   expect(early[0]?.passed).toBe(false);
 });
 
+// A server that records the address of each call, with the time of its arrival, as a message.
+const addressServer = `
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+const server = createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    appendFileSync(process.env.ONEKNOCK_RECORD_FILE, JSON.stringify({
+      level: "quiet message", identity: req.url, startTime: String(Date.now()), rule: process.env.MY_SETTING ?? "r",
+    }) + "\\n");
+    res.writeHead(200); res.end("{}");
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("oneknock listens on http://127.0.0.1:" + server.address().port);
+});
+process.on("SIGTERM", () => process.exit(0));
+`;
+
+// intents/agent-result.md, check 17
+test("a scenario does its steps in order", async () => {
+  const command = await scriptCommand("steps.mjs", addressServer);
+  const dir = await scenarioFolder([
+    {
+      name: "steps",
+      steps: [{ path: "/one", body: {} }, { waitMs: 300 }, { path: "/two", body: {} }],
+      messages: [],
+    } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir, { command }));
+  // The known answer is empty, so the scenario fails, and the messages show the calls.
+  const actual = results[0]?.actual ?? [];
+  expect(actual.map((message) => message.identity)).toEqual(["/one", "/two"]);
+  const gap = Number(actual[1]?.startTime) - Number(actual[0]?.startTime);
+  expect(gap).toBeGreaterThanOrEqual(290);
+});
+
+// intents/agent-result.md, check 18
+test("a scenario holds events or steps", async () => {
+  const dir = await scenarioFolder([
+    { name: "both", events: [event("a", false)], steps: [{ waitMs: 1 }], messages: [] } as Scenario,
+    { name: "none", messages: [] } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir));
+  expect(results.map((result) => result.passed)).toEqual([false, false]);
+  expect(results.map((result) => result.reason)).toEqual([
+    "a scenario must hold events or steps, and not both",
+    "a scenario must hold events or steps, and not both",
+  ]);
+});
+
+// intents/agent-result.md, check 23
+test("a scenario with steps keeps its settings and its wait", async () => {
+  const source = `
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+const server = createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    res.writeHead(200); res.end("{}");
+    setTimeout(() => appendFileSync(process.env.ONEKNOCK_RECORD_FILE, JSON.stringify({
+      level: "knock", identity: process.env.MY_SETTING, startTime: "s", rule: "r",
+    }) + "\\n"), 300);
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("oneknock listens on http://127.0.0.1:" + server.address().port);
+});
+process.on("SIGTERM", () => process.exit(0));
+`;
+  const command = await scriptCommand("stepwait.mjs", source);
+  const messages = [{ level: "knock", identity: "value-1", startTime: "s", rule: "r" }];
+  const dir = await scenarioFolder([
+    {
+      name: "steps with settings",
+      settings: { MY_SETTING: "value-1" },
+      waitMs: 1000,
+      steps: [{ path: "/events", body: {} }],
+      messages,
+    } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir, { command }));
+  expect(results[0]?.reason).toBeUndefined();
+  expect(results[0]?.passed).toBe(true);
+});
+
 // intents/product-test.md, check 2
 test("the two first scenarios pass", { timeout: 60_000 }, async () => {
   const results = await runScenarios(defaultOptions);

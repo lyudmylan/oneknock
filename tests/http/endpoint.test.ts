@@ -347,6 +347,130 @@ test("a value outside the four is not passed to the core", async () => {
   expect(checked).toStrictEqual({ event: event() });
 });
 
+const RESULT = {
+  identity: "event-1",
+  startTime: "2026-11-20T08:00:00Z",
+  inconclusive: true,
+  text: "the text of the result",
+};
+
+function postResult(url: string, body: string): Promise<Response> {
+  return fetch(`${url}/results`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+  });
+}
+
+// intents/agent-result.md, check 12
+test("a result gets its judgement through the endpoint", async () => {
+  const channel = listChannel();
+  const url = await start(channel);
+  await post(url, JSON.stringify(event({ urgent: false })));
+  const response = await postResult(url, JSON.stringify(RESULT));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ message: "knock" });
+  expect(channel.messages).toEqual([
+    {
+      level: "knock",
+      identity: "event-1",
+      startTime: "2026-11-20T08:00:00Z",
+      rule: "the result is marked as inconclusive",
+      text: "the text of the result",
+    },
+  ]);
+});
+
+// intents/agent-result.md, check 13
+test("a result with a missing or wrong value gets an error", async () => {
+  const channel = listChannel();
+  const url = await start(channel);
+  await post(url, JSON.stringify(event({ urgent: false })));
+  const without = (name: string): Record<string, unknown> => {
+    const { [name]: _dropped, ...rest } = RESULT as Record<string, unknown>;
+    return rest;
+  };
+  const bodies: Array<[string, Record<string, unknown>]> = [
+    ["identity", without("identity")],
+    ["startTime", without("startTime")],
+    ["inconclusive", without("inconclusive")],
+    ["text", without("text")],
+    ["inconclusive", { ...RESULT, inconclusive: "true" }],
+    ["text", { ...RESULT, text: "" }],
+  ];
+  for (const [name, body] of bodies) {
+    const response = await postResult(url, JSON.stringify(body));
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toContain(name);
+  }
+  expect(channel.messages).toEqual([]);
+});
+
+// intents/agent-result.md, check 14
+test("a result for an event that is not known gets null and one line", async () => {
+  const channel = listChannel();
+  const lines: string[] = [];
+  const server = createEndpoint({
+    rules: [urgentGetsKnock],
+    channel,
+    store: new MemoryEventStore(),
+    writeError: (line) => lines.push(line),
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const response = await postResult(url, JSON.stringify(RESULT));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ message: null });
+  expect(channel.messages).toEqual([]);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("event-1");
+  expect(lines[0]).toContain("2026-11-20T08:00:00Z");
+});
+
+// intents/agent-result.md, check 15
+test("a failed message of a result gets the answer 500", async () => {
+  let fail = true;
+  const messages: Message[] = [];
+  const channel: Channel = {
+    async send(message: Message): Promise<void> {
+      if (fail) {
+        fail = false;
+        throw new Error("the channel failed");
+      }
+      messages.push(message);
+    },
+  };
+  const url = await start(channel);
+  fail = false;
+  await post(url, JSON.stringify(event({ urgent: false })));
+  fail = true;
+  const first = await postResult(url, JSON.stringify(RESULT));
+  expect(first.status).toBe(500);
+  expect(await first.json()).toEqual({ error: "the channel failed" });
+  const second = await postResult(url, JSON.stringify(RESULT));
+  expect(second.status).toBe(200);
+  expect(await second.json()).toEqual({ message: "knock" });
+  expect(messages).toHaveLength(1);
+});
+
+// intents/agent-result.md, check 16
+test("another method on the address of results gets an error", async () => {
+  const url = await start(listChannel());
+  expect((await fetch(`${url}/results`)).status).toBe(405);
+});
+
+// intents/agent-result.md, check 22
+test("a result with a body that is not JSON or too large gets an error", async () => {
+  const channel = listChannel();
+  const url = await start(channel);
+  await post(url, JSON.stringify(event({ urgent: false })));
+  expect((await postResult(url, "{not json")).status).toBe(400);
+  const large = await postResult(url, JSON.stringify({ ...RESULT, filler: "x".repeat(1024 * 1024 + 1) }));
+  expect(large.status).toBe(413);
+  expect(channel.messages).toEqual([]);
+});
+
 // intents/event-repeats.md, check 9
 test("a repeat of an open event gets the answer null", async () => {
   const channel = listChannel();

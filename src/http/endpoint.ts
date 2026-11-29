@@ -6,6 +6,7 @@ import type { Channel } from "../core/channel.ts";
 import type { Event } from "../core/event.ts";
 import type { EventStore } from "../core/event-store.ts";
 import { judgeEvent } from "../core/judge.ts";
+import { judgeResult, type Result } from "../core/result.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
 
@@ -54,6 +55,37 @@ export function checkEvent(body: unknown): Checked {
     return { error: "the value urgent must be true or false" };
   }
   return { event: { state, identity, startTime, urgent } };
+}
+
+type CheckedResult = { result: Result } | { error: string };
+
+/** Checks a parsed body at run time and returns the four values of a result, and no other value. */
+export function checkResult(body: unknown): CheckedResult {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return {
+      error: "the body must be a JSON object with the values identity, startTime, inconclusive and text",
+    };
+  }
+  const values = body as Record<string, unknown>;
+  for (const name of ["identity", "startTime", "inconclusive", "text"]) {
+    if (!Object.hasOwn(values, name) || values[name] === undefined) {
+      return { error: `the value ${name} is missing` };
+    }
+  }
+  const { identity, startTime, inconclusive, text } = values;
+  if (typeof identity !== "string" || identity === "") {
+    return { error: "the value identity must be text that is not empty" };
+  }
+  if (typeof startTime !== "string" || startTime === "") {
+    return { error: "the value startTime must be text that is not empty" };
+  }
+  if (typeof inconclusive !== "boolean") {
+    return { error: "the value inconclusive must be true or false" };
+  }
+  if (typeof text !== "string" || text === "") {
+    return { error: "the value text must be text that is not empty" };
+  }
+  return { result: { identity, startTime, inconclusive, text } };
 }
 
 function answer(
@@ -115,7 +147,8 @@ async function handle(
 ): Promise<void> {
   const path = (req.url ?? "").split("?")[0] as string;
   let format: EventFormat | undefined;
-  if (path !== "/events") {
+  const isResults = path === "/results";
+  if (path !== "/events" && !isResults) {
     const name = path.startsWith("/events/") ? path.slice("/events/".length) : undefined;
     const formats = options.formats;
     if (name === undefined || formats === undefined || !Object.hasOwn(formats, name)) {
@@ -145,6 +178,10 @@ async function handle(
     answer(res, 400, { error: "the body is not JSON" });
     return;
   }
+  if (isResults) {
+    await handleResult(res, options, path, body);
+    return;
+  }
   if (format !== undefined) {
     await handleFormat(res, options, path, format, body);
     return;
@@ -163,6 +200,32 @@ async function handle(
       options.store,
       arrivedAt,
     );
+    answer(res, 200, { message: message?.level ?? null });
+  } catch {
+    answer(res, 500, { error: "the channel failed" });
+  }
+}
+
+/** A call with a result: the core judges it, and an unknown event gives one line to `writeError`. */
+async function handleResult(
+  res: ServerResponse,
+  options: EndpointOptions,
+  path: string,
+  body: unknown,
+): Promise<void> {
+  const checked = checkResult(body);
+  if ("error" in checked) {
+    answer(res, 400, { error: checked.error });
+    return;
+  }
+  try {
+    const { state, message } = await judgeResult(checked.result, options.channel, options.store);
+    if (state === "unknown") {
+      const writeError = options.writeError ?? ((line: string) => console.error(line));
+      writeError(
+        `${path}: no event is known for the identity ${JSON.stringify(checked.result.identity)} and the start time ${JSON.stringify(checked.result.startTime)}`,
+      );
+    }
     answer(res, 200, { message: message?.level ?? null });
   } catch {
     answer(res, 500, { error: "the channel failed" });

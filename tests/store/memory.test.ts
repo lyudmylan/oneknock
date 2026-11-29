@@ -54,3 +54,38 @@ test("the store gives the events that wait since a given time", async () => {
   await store.unmarkKnocked("first", start);
   expect(await names(at(10))).toEqual(["first", "second"]);
 });
+
+// intents/agent-result.md, check 11
+test("the store keeps that an event has its result", async () => {
+  const at = (seconds: number): Date => new Date(arrival.getTime() + seconds * 1000);
+  const store = new MemoryEventStore();
+  expect(await store.markResult("none", start)).toBe("unknown");
+  await store.open("waiting", start, at(0));
+  await store.open("knocked", start, at(1));
+  await store.markKnocked("knocked", start);
+  await store.open("closed", start, at(2));
+  await store.close("closed", start);
+  await store.open("both", start, at(3));
+  await store.markKnocked("both", start);
+  await store.close("both", start);
+
+  expect(await store.markResult("waiting", start)).toBe("waiting");
+  expect(await store.markResult("waiting", start)).toBe("has result");
+  expect(await store.markResult("knocked", start)).toBe("knocked");
+  expect(await store.markResult("closed", start)).toBe("closed");
+  // The order of the texts: closed comes before knocked.
+  expect(await store.markResult("both", start)).toBe("closed");
+  expect(await store.markResult("none", start)).toBe("unknown");
+
+  await store.open("other", start, at(4));
+  await store.open("third", start, at(5));
+  expect(await store.markResult("third", start)).toBe("waiting");
+  const names = async (): Promise<string[]> =>
+    (await store.waitingSince(at(10))).map((event) => event.identity);
+  expect(await names()).toEqual(["other"]);
+  expect(await store.markKnocked("third", start)).toBe(false);
+
+  await store.unmarkResult("third", start);
+  expect(await names()).toEqual(["other", "third"]);
+  expect(await store.markKnocked("third", start)).toBe(true);
+});
