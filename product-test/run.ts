@@ -20,6 +20,8 @@ export interface Scenario {
   settings?: Record<string, string>;
   /** The runner waits this number of milliseconds after the last event, and then it reads the messages. */
   waitMs?: number;
+  /** The address of the calls of this scenario. Without it the address is `/events`. */
+  path?: string;
 }
 
 /** The result of one scenario. */
@@ -131,7 +133,7 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
   try {
     const address = await readAddress(child, options.addressTimeoutMs);
     for (const event of scenario.events) {
-      const response = await fetch(`${address}/events`, { method: "POST", body: JSON.stringify(event) });
+      const response = await fetch(`${address}${scenario.path ?? "/events"}`, { method: "POST", body: JSON.stringify(event) });
       await response.arrayBuffer();
       if (response.status !== 200) {
         result.reason = `an event got the answer ${response.status}, not 200`;

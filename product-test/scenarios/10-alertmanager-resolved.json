@@ -1,0 +1,51 @@
+{
+  "name": "a resolved alert closes its event, and the time limit gives no knock",
+  "path": "/events/alertmanager",
+  "settings": { "ONEKNOCK_TIME_LIMIT_SECONDS": "1" },
+  "waitMs": 3000,
+  "events": [
+    {
+      "version": "4",
+      "groupKey": "{}:{alertname=\"Slow\"}",
+      "status": "firing",
+      "receiver": "oneknock",
+      "groupLabels": { "alertname": "Slow" },
+      "commonLabels": { "alertname": "Slow" },
+      "commonAnnotations": {},
+      "externalURL": "http://alertmanager.example.invalid",
+      "alerts": [
+        {
+          "status": "firing",
+          "labels": { "alertname": "Slow", "severity": "warning" },
+          "annotations": { "summary": "the service is slow" },
+          "startsAt": "2026-11-20T08:01:00Z",
+          "endsAt": "0001-01-01T00:00:00Z",
+          "generatorURL": "http://prometheus.example.invalid/graph",
+          "fingerprint": "8a2b4c6d1e3f5a70"
+        }
+      ]
+    },
+    {
+      "version": "4",
+      "groupKey": "{}:{alertname=\"Slow\"}",
+      "status": "resolved",
+      "receiver": "oneknock",
+      "groupLabels": { "alertname": "Slow" },
+      "commonLabels": { "alertname": "Slow" },
+      "commonAnnotations": {},
+      "externalURL": "http://alertmanager.example.invalid",
+      "alerts": [
+        {
+          "status": "resolved",
+          "labels": { "alertname": "Slow", "severity": "warning" },
+          "annotations": { "summary": "the service is slow" },
+          "startsAt": "2026-11-20T08:01:00Z",
+          "endsAt": "2026-11-20T08:02:00Z",
+          "generatorURL": "http://prometheus.example.invalid/graph",
+          "fingerprint": "8a2b4c6d1e3f5a70"
+        }
+      ]
+    }
+  ],
+  "messages": []
+}

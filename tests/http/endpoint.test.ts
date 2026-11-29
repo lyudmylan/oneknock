@@ -2,11 +2,12 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { Channel, Message } from "../../src/core/channel.ts";
 import type { Event } from "../../src/core/event.ts";
-import { checkEvent, createEndpoint } from "../../src/http/endpoint.ts";
+import { alertmanagerFormat } from "../../src/format/alertmanager.ts";
+import { checkEvent, createEndpoint, type EndpointOptions } from "../../src/http/endpoint.ts";
 import { urgentGetsKnock } from "../../src/first-rule.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
 
@@ -73,6 +74,163 @@ test("the endpoint gives the core the time of the arrival", async () => {
   expect(await store.waitingSince(fixed)).toEqual([
     { identity: "event-1", startTime: "2026-11-20T08:00:00Z" },
   ]);
+});
+
+// intents/alertmanager-format.md, checks 7 to 12, 17 and 18
+const formats = {
+  alertmanager: alertmanagerFormat({ urgentLabel: "severity", urgentValue: "critical" }),
+};
+
+function alertOf(fingerprint: string, severity: string, values: Record<string, unknown> = {}): unknown {
+  return {
+    status: "firing",
+    labels: { severity },
+    annotations: {},
+    startsAt: `2026-11-20T08:00:0${fingerprint}Z`,
+    endsAt: "0001-01-01T00:00:00Z",
+    generatorURL: "http://example.invalid",
+    fingerprint,
+    ...values,
+  };
+}
+
+function group(...alerts: unknown[]): string {
+  return JSON.stringify({ version: "4", alerts });
+}
+
+interface Started {
+  url: string;
+  store: MemoryEventStore;
+  lines: string[];
+}
+
+async function startWithFormats(channel: Channel, extra: Partial<EndpointOptions> = {}): Promise<Started> {
+  const store = new MemoryEventStore();
+  const lines: string[] = [];
+  const server = createEndpoint({
+    rules: [urgentGetsKnock],
+    channel,
+    store,
+    formats,
+    writeError: (line) => lines.push(line),
+    ...extra,
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store, lines };
+}
+
+function postTo(url: string, path: string, body: string): Promise<Response> {
+  return fetch(`${url}${path}`, { method: "POST", body });
+}
+
+test("a call in a format gets one judgement for each event", async () => {
+  const channel = listChannel();
+  const { url } = await startWithFormats(channel);
+  const response = await postTo(url, "/events/alertmanager", group(alertOf("1", "critical"), alertOf("2", "warning")));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ messages: ["knock", null], faulty: [] });
+  expect(channel.messages).toHaveLength(1);
+  expect(channel.messages[0]?.identity).toBe("1");
+  expect(channel.messages[0]?.startTime).toBe("2026-11-20T08:00:01Z");
+});
+
+test("a call that the format refuses starts nothing", async () => {
+  const channel = listChannel();
+  const { url, store, lines } = await startWithFormats(channel);
+  const response = await postTo(url, "/events/alertmanager", JSON.stringify({ version: "3", alerts: [] }));
+  expect(response.status).toBe(400);
+  const answer = (await response.json()) as { error: string };
+  expect(answer.error).not.toBe("");
+  expect(channel.messages).toEqual([]);
+  expect(await store.waitingSince(new Date("2100-01-01T00:00:00Z"))).toEqual([]);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("/events/alertmanager");
+  expect(lines[0]).toContain(answer.error);
+});
+
+test("a failed knock in a call does not stop the other events", async () => {
+  const messages: Message[] = [];
+  let calls = 0;
+  const channel: Channel = {
+    async send(message: Message): Promise<void> {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error("down");
+      }
+      messages.push(message);
+    },
+  };
+  const { url } = await startWithFormats(channel);
+  const body = group(alertOf("1", "critical"), alertOf("2", "critical"));
+  const first = await postTo(url, "/events/alertmanager", body);
+  expect(first.status).toBe(500);
+  expect(await first.json()).toEqual({ error: "the channel failed" });
+  expect(messages.map((message) => message.identity)).toEqual(["2"]);
+  const second = await postTo(url, "/events/alertmanager", body);
+  expect(second.status).toBe(200);
+  expect(await second.json()).toEqual({ messages: ["knock", null], faulty: [] });
+  expect(messages.map((message) => message.identity)).toEqual(["2", "1"]);
+});
+
+test("the events of one call have one time of arrival", async () => {
+  let tick = 0;
+  const { url, store } = await startWithFormats(listChannel(), {
+    now: () => new Date(Date.UTC(2026, 10, 20, 8, 0, 5 + tick++)),
+  });
+  const response = await postTo(url, "/events/alertmanager", group(alertOf("1", "warning"), alertOf("2", "warning")));
+  expect(response.status).toBe(200);
+  const first = new Date(Date.UTC(2026, 10, 20, 8, 0, 5));
+  expect(await store.waitingSince(new Date(first.getTime() - 1))).toEqual([]);
+  expect(await store.waitingSince(first)).toHaveLength(2);
+});
+
+test("an unknown format or another method gets an error", async () => {
+  const { url } = await startWithFormats(listChannel());
+  expect((await postTo(url, "/events/other", group())).status).toBe(404);
+  expect((await postTo(url, "/events/constructor", group())).status).toBe(404);
+  expect((await fetch(`${url}/events/alertmanager`)).status).toBe(405);
+});
+
+test("a faulty alert does not cost the knock of another alert", async () => {
+  const channel = listChannel();
+  const { url, lines } = await startWithFormats(channel);
+  const response = await postTo(url, "/events/alertmanager", group("text", alertOf("2", "critical")));
+  expect(response.status).toBe(200);
+  const answer = (await response.json()) as { messages: unknown; faulty: Array<{ position: number }> };
+  expect(answer.messages).toEqual(["knock"]);
+  expect(answer.faulty).toHaveLength(1);
+  expect(answer.faulty[0]?.position).toBe(1);
+  expect(channel.messages.map((message) => message.identity)).toEqual(["2"]);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("/events/alertmanager");
+  expect(lines[0]).toContain("1");
+});
+
+test("with no writeError the line goes to the error output", async () => {
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { url } = await startWithFormats(listChannel(), { writeError: undefined });
+    const response = await postTo(url, "/events/alertmanager", "[]");
+    expect(response.status).toBe(400);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(String(spy.mock.calls[0]?.[0])).toContain("/events/alertmanager");
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("a failed knock does not hide a faulty alert", async () => {
+  const channel: Channel = {
+    async send(): Promise<void> {
+      throw new Error("down");
+    },
+  };
+  const { url, lines } = await startWithFormats(channel);
+  const response = await postTo(url, "/events/alertmanager", group("text", alertOf("2", "critical")));
+  expect(response.status).toBe(500);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("1");
 });
 
 // intents/http-endpoint.md, check 1

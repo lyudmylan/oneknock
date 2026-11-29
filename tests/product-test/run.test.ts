@@ -101,6 +101,36 @@ process.on("SIGTERM", () => process.exit(0));
   expect(results[0]?.passed).toBe(true);
 });
 
+// intents/alertmanager-format.md, check 13
+test("a scenario names the address of its calls", async () => {
+  const source = `
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+const server = createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    appendFileSync(process.env.ONEKNOCK_RECORD_FILE, JSON.stringify({
+      level: "quiet message", identity: req.url, startTime: "s", rule: "r",
+    }) + "\\n");
+    res.writeHead(200); res.end("{}");
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("oneknock listens on http://127.0.0.1:" + server.address().port);
+});
+process.on("SIGTERM", () => process.exit(0));
+`;
+  const command = await scriptCommand("path.mjs", source);
+  const answer = (identity: string): unknown[] => [{ level: "quiet message", identity, startTime: "s", rule: "r" }];
+  const dir = await scenarioFolder([
+    { name: "with a path", path: "/events/alertmanager", events: [{}], messages: answer("/events/alertmanager") } as Scenario,
+    { name: "no path", events: [{}], messages: answer("/events") } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir, { command }));
+  expect(results.map((result) => result.reason)).toEqual([undefined, undefined]);
+  expect(results.every((result) => result.passed)).toBe(true);
+});
+
 // intents/time-limit-knock.md, check 13
 test("a scenario waits before it reads the messages", async () => {
   const source = `
