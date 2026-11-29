@@ -61,6 +61,7 @@ test("a result that is marked as inconclusive gets a knock", async () => {
     startTime: "2026-11-20T08:00:00Z",
     rule: "the result is marked as inconclusive",
     text: "the text of the result",
+    steps: [],
   };
   expect(judgement).toEqual({ state: "waiting", message: expected });
   expect(channel.messages).toEqual([expected]);
@@ -79,6 +80,7 @@ test("a result that no rule decides gets a knock until the model exists", async 
       startTime: "2026-11-20T08:00:00Z",
       rule: "no model judges the result yet",
       text: "the text of the result",
+      steps: [],
     },
   ]);
 });
@@ -214,4 +216,74 @@ test("a result whose message failed is judged again", async () => {
   expect(second.state).toBe("waiting");
   expect(messages).toHaveLength(1);
   expect(messages[0]?.level).toBe("knock");
+});
+
+// intents/work-item-67.md, checks 1 to 4
+async function openWithSteps(channel: Channel, store: MemoryEventStore, count: number): Promise<void> {
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  for (let i = 1; i <= count; i++) {
+    await store.addStep("event-1", "2026-11-20T08:00:00Z", { call: `call ${i}`, output: `output ${i}` });
+  }
+}
+const TWO = [
+  { call: "call 1", output: "output 1" },
+  { call: "call 2", output: "output 2" },
+];
+
+test("a knock from an inconclusive result holds the steps", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await openWithSteps(channel, store, 2);
+  await judgeResult(result({ inconclusive: true }), channel, store);
+  expect(channel.messages).toHaveLength(1);
+  expect(channel.messages[0]?.rule).toBe("the result is marked as inconclusive");
+  expect(channel.messages[0]?.steps).toEqual(TWO);
+});
+
+test("a knock from a result that no rule decides holds the steps", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await openWithSteps(channel, store, 2);
+  await judgeResult(result(), channel, store);
+  expect(channel.messages).toHaveLength(1);
+  expect(channel.messages[0]?.rule).toBe("no model judges the result yet");
+  expect(channel.messages[0]?.steps).toEqual(TWO);
+});
+
+test("a knock from a result with no step holds an empty list", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await openWithSteps(channel, store, 0);
+  await judgeResult(result(), channel, store);
+  expect(channel.messages[0]?.steps).toEqual([]);
+});
+
+test("only a knock from a result holds steps", async () => {
+  const closed = listChannel();
+  const closedStore = new MemoryEventStore();
+  await judgeEvent(event({ state: "closed" }), [urgentGetsKnock], closed, closedStore, T);
+  await closedStore.addStep("event-1", "2026-11-20T08:00:00Z", { call: "c", output: "o" });
+  await judgeResult(result(), closed, closedStore);
+  expect(closed.messages).toHaveLength(1);
+  expect(closed.messages[0]?.level).toBe("quiet message");
+  expect(closed.messages[0]).not.toHaveProperty("steps");
+
+  const knocked = listChannel();
+  const knockedStore = new MemoryEventStore();
+  await judgeEvent(event({ urgent: true }), [urgentGetsKnock], knocked, knockedStore, T);
+  await knockedStore.addStep("event-1", "2026-11-20T08:00:00Z", { call: "c", output: "o" });
+  await judgeResult(result(), knocked, knockedStore);
+  expect(knocked.messages).toHaveLength(2);
+  expect(knocked.messages[0]).not.toHaveProperty("steps");
+  expect(knocked.messages[1]?.level).toBe("quiet message");
+  expect(knocked.messages[1]).not.toHaveProperty("steps");
+
+  const limit = listChannel();
+  const limitStore = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], limit, limitStore, T);
+  await limitStore.addStep("event-1", "2026-11-20T08:00:00Z", { call: "c", output: "o" });
+  await judgeTimeLimit(at(LIMIT), LIMIT, limit, limitStore);
+  expect(limit.messages).toHaveLength(1);
+  expect(limit.messages[0]?.rule).toBe(TIME_LIMIT_RULE);
+  expect(limit.messages[0]).not.toHaveProperty("steps");
 });

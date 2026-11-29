@@ -89,3 +89,25 @@ test("the store keeps that an event has its result", async () => {
   expect(await names()).toEqual(["other", "third"]);
   expect(await store.markKnocked("third", start)).toBe(true);
 });
+
+// intents/work-item-67.md, check 6
+test("the store keeps the steps of an event in order", async () => {
+  const store = new MemoryEventStore();
+  const s = (call: string) => ({ call, output: `${call} output` });
+  await store.open("open", start, arrival);
+  await store.open("closed", start, arrival);
+  await store.close("closed", start);
+  await store.open("result", start, arrival);
+  await store.markResult("result", start);
+  await store.open("none", start, arrival);
+  for (const name of ["open", "closed", "result"]) {
+    expect(await store.addStep(name, start, s(`${name} 1`))).toBe(true);
+    expect(await store.addStep(name, start, s(`${name} 2`))).toBe(true);
+  }
+  expect(await store.addStep("unknown", start, s("x"))).toBe(false);
+  for (const name of ["open", "closed", "result"]) {
+    expect(await store.steps(name, start)).toEqual([s(`${name} 1`), s(`${name} 2`)]);
+  }
+  expect(await store.steps("none", start)).toEqual([]);
+  expect(await store.steps("unknown", start)).toEqual([]);
+});
