@@ -13,7 +13,7 @@ version = "v2"
 
 # The version of Charter that this repo uses. The workflows fetch Charter at the tag charter--v<version>.
 [charter]
-version = "0.3.21"
+version = "0.3.29"
 
 [tools]
 issue_tracker = "github-issues"
@@ -45,6 +45,11 @@ approvals = 1
 threshold = "medium"
 # The reviewer of the code is in its shadow period: its open findings block nothing yet.
 code_blocks = false
+
+# The run of an agent: after the reports of the reviewers, the workflow `run` starts the agent that answers
+# their findings. With the value person, a person starts each answer.
+[run]
+answer_start = "factory"
 
 # The Build phase: each work item has its plan, plans/<part>.md, before the code.
 [build]
