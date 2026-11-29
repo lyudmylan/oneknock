@@ -1,0 +1,113 @@
+# The start of a milestone. The plan of a milestone is the milestone of the tracker, and the title of each
+# issue is its "done" line. The leader starts this workflow by hand with the name of a milestone: the start
+# is the approval. It writes one approval comment on each open work item whose newest approval does not hold
+# its title of today, and then it starts the first work item that can start. When an issue that holds an
+# approval closes, the workflow runs again for the milestone of that issue and starts the next one. An issue
+# with the label `epic` is no work item.
+# A script decides, with no model: of the work items that are approved with their title of today and blocked
+# by no open issue, the lowest number starts, with a start of the workflow `run` for its issue. While one
+# work item is started, no other one starts. A start of a run that fails leaves its work item not started.
+# The log names the state of each work item. It always runs from the main branch, and no step runs a file of
+# another branch. The variable CHARTER_RUNS with the value `off` stops the start of this workflow.
+# The scripts come from Charter, fetched at the version that the contract names.
+name: milestone
+
+on:
+  workflow_dispatch:
+    inputs:
+      milestone:
+        description: "The name of the milestone, to approve and start its work items"
+        required: true
+  issues:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: write
+  actions: write   # the start of the workflow `run`
+
+# One decision at a time, so that two decisions do not start two work items. The others wait in the order of
+# their start: without `queue: max` the code host keeps one waiting decision, and a new one cancels it.
+concurrency:
+  group: charter-milestone
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  milestone:
+    name: milestone
+    if: vars.CHARTER_RUNS != 'off'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MILESTONE: ${{ inputs.milestone || github.event.issue.milestone.title }}
+    steps:
+      - name: Take the main branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Fetch Charter at the version of the contract
+        run: |
+          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("charter.toml", "rb"))["charter"]["version"])')
+          git clone --quiet --depth 1 --branch "charter--v$VERSION" https://github.com/lyudmylan/charter "$RUNNER_TEMP/charter"
+          echo "CHARTER_SCRIPTS=$RUNNER_TEMP/charter/charter/scripts" >> "$GITHUB_ENV"
+
+      # A start by hand is the approval: the account of the person who started it, and the day in UTC.
+      - name: Approve the work items of the milestone
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RUN="$RUNNER_TEMP/milestone"
+          mkdir -p "$RUN/approvals"
+          python3 "$CHARTER_SCRIPTS/charter_milestone.py" collect --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE" \
+            --out "$RUN/approve.json"
+          python3 "$CHARTER_SCRIPTS/charter_milestone.py" approve --issues "$RUN/approve.json" --by "$GITHUB_ACTOR" \
+            --date "$(date -u -I)" --out "$RUN/approvals"
+          for FILE in "$RUN"/approvals/*.md; do
+            [ -e "$FILE" ] || continue
+            gh issue comment "$(basename "$FILE" .md)" --repo "$GITHUB_REPOSITORY" --body-file "$FILE"
+          done
+
+      # After the close of an issue, the script reads whether that issue holds an approval; with none, nothing
+      # starts. The comments of the decision are posted before the start of the run.
+      - name: Decide the next work item
+        id: next
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLOSED_ISSUE: ${{ github.event.issue.number }}
+        run: |
+          if [ -z "$MILESTONE" ]; then
+            echo "the issue is in no milestone: nothing to decide"
+            exit 0
+          fi
+          RUN="$RUNNER_TEMP/milestone"
+          mkdir -p "$RUN/comments"
+          CLOSED=()
+          if [ -n "$CLOSED_ISSUE" ]; then CLOSED=(--closed "$CLOSED_ISSUE"); fi
+          python3 "$CHARTER_SCRIPTS/charter_milestone.py" collect --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE" \
+            "${CLOSED[@]}" --out "$RUN/issues.json"
+          python3 "$CHARTER_SCRIPTS/charter_milestone.py" next --issues "$RUN/issues.json" --out "$RUN/comments" \
+            --failed "$RUN/failed.md" > "$RUN/next.txt"
+          cat "$RUN/next.txt"
+          for FILE in "$RUN"/comments/*.md; do
+            [ -e "$FILE" ] || continue
+            gh issue comment "$(basename "$FILE" .md)" --repo "$GITHUB_REPOSITORY" --body-file "$FILE"
+          done
+          grep -x 'start=[0-9]*' "$RUN/next.txt" >> "$GITHUB_OUTPUT"
+
+      # The start comment is on the issue before this step, so that two decisions never start one work item.
+      # When the start of the run fails, a second comment says so: the work item is not started, and the job fails.
+      - name: Start the run of the work item
+        if: steps.next.outputs.start != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          START: ${{ steps.next.outputs.start }}
+        run: |
+          if ! gh workflow run run.yml --repo "$GITHUB_REPOSITORY" -f issue="$START"; then
+            echo "the run of the work item #$START did not start"
+            gh issue comment "$START" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/milestone/failed.md"
+            exit 1
+          fi
