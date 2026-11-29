@@ -56,10 +56,10 @@ export async function judgeResult(
     rule = result.inconclusive ? INCONCLUSIVE_RULE : NO_MODEL_RULE;
   }
   const message: Message = { level, identity, startTime, rule, text };
-  if (level === "knock") {
-    message.steps = await store.steps(identity, startTime);
-  }
   try {
+    if (level === "knock") {
+      message.steps = await store.steps(identity, startTime);
+    }
     await channel.send(message);
   } catch (error) {
     await store.unmarkResult(identity, startTime);

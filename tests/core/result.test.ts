@@ -258,6 +258,26 @@ test("a knock from a result with no step holds an empty list", async () => {
   expect(channel.messages[0]?.steps).toEqual([]);
 });
 
+test("a failed read of the steps unmarks the result, so the next call sends the knock", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await openWithSteps(channel, store, 2);
+  const read = store.steps.bind(store);
+  let failed = false;
+  store.steps = async (identity, startTime) => {
+    if (!failed) {
+      failed = true;
+      throw new Error("the read failed");
+    }
+    return read(identity, startTime);
+  };
+  await expect(judgeResult(result(), channel, store)).rejects.toThrow("the read failed");
+  expect(channel.messages).toHaveLength(0);
+  await judgeResult(result(), channel, store);
+  expect(channel.messages).toHaveLength(1);
+  expect(channel.messages[0]?.steps).toEqual(TWO);
+});
+
 test("only a knock from a result holds steps", async () => {
   const closed = listChannel();
   const closedStore = new MemoryEventStore();
