@@ -7,6 +7,7 @@ import type { Event } from "../core/event.ts";
 import type { EventStore } from "../core/event-store.ts";
 import { judgeEvent } from "../core/judge.ts";
 import type { Rule } from "../core/rule.ts";
+import type { EventFormat } from "../format/event-format.ts";
 
 /** The largest body that the endpoint reads, in bytes. */
 export const MAX_BODY_BYTES = 1024 * 1024;
@@ -18,6 +19,10 @@ export interface EndpointOptions {
   store: EventStore;
   /** Gives the time of the call as a Date. Without it the endpoint reads the clock. */
   now?: () => Date;
+  /** The event formats by name: `POST /events/<name>` reads its body with the format of this name. */
+  formats?: Record<string, EventFormat>;
+  /** Takes one line for a refused call or a faulty item. Without it the endpoint writes to the error output. */
+  writeError?: (line: string) => void;
 }
 
 type Checked = { event: Event } | { error: string };
@@ -108,11 +113,17 @@ async function handle(
   res: ServerResponse,
   options: EndpointOptions,
 ): Promise<void> {
-  const path = (req.url ?? "").split("?")[0];
+  const path = (req.url ?? "").split("?")[0] as string;
+  let format: EventFormat | undefined;
   if (path !== "/events") {
-    req.resume();
-    answer(res, 404, { error: "no such address" });
-    return;
+    const name = path.startsWith("/events/") ? path.slice("/events/".length) : undefined;
+    const formats = options.formats;
+    if (name === undefined || formats === undefined || !Object.hasOwn(formats, name)) {
+      req.resume();
+      answer(res, 404, { error: "no such address" });
+      return;
+    }
+    format = formats[name];
   }
   if (req.method !== "POST") {
     req.resume();
@@ -134,6 +145,10 @@ async function handle(
     answer(res, 400, { error: "the body is not JSON" });
     return;
   }
+  if (format !== undefined) {
+    await handleFormat(res, options, path, format, body);
+    return;
+  }
   const checked = checkEvent(body);
   if ("error" in checked) {
     answer(res, 400, { error: checked.error });
@@ -152,4 +167,41 @@ async function handle(
   } catch {
     answer(res, 500, { error: "the channel failed" });
   }
+}
+
+/** A call in an event format: each event goes to the core in order, with one time of arrival for the call. */
+async function handleFormat(
+  res: ServerResponse,
+  options: EndpointOptions,
+  path: string,
+  format: EventFormat,
+  body: unknown,
+): Promise<void> {
+  const writeError = options.writeError ?? ((line: string) => console.error(line));
+  const read = format.read(body);
+  if (read === "error") {
+    const error = "the body is not in the format of this address";
+    writeError(`${path}: ${error}`);
+    answer(res, 400, { error });
+    return;
+  }
+  for (const item of read.faulty) {
+    writeError(`${path}: item ${item.position}: ${item.reason}`);
+  }
+  const arrivedAt = options.now === undefined ? new Date() : options.now();
+  const messages: Array<string | null> = [];
+  let failed = false;
+  for (const event of read.events) {
+    try {
+      const message = await judgeEvent(event, options.rules, options.channel, options.store, arrivedAt);
+      messages.push(message?.level ?? null);
+    } catch {
+      failed = true;
+    }
+  }
+  if (failed) {
+    answer(res, 500, { error: "the channel failed" });
+    return;
+  }
+  answer(res, 200, { messages, faulty: read.faulty });
 }

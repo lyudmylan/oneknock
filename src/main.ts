@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 
 import { RecordingChannel } from "./channel/recording.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
+import { firstFormats } from "./first-format.ts";
 import { urgentGetsKnock } from "./first-rule.ts";
 import { createEndpoint } from "./http/endpoint.ts";
 import { readSettings, type Settings } from "./settings.ts";
@@ -20,7 +21,7 @@ try {
 
 const channel = new RecordingChannel(settings.recordFile);
 const store = new MemoryEventStore();
-const server = createEndpoint({ rules: [urgentGetsKnock], channel, store });
+const server = createEndpoint({ rules: [urgentGetsKnock], channel, store, formats: firstFormats });
 
 // The time limits are in the store, so a check each second holds no state of its own.
 const stopChecks = startTimeLimitChecks(
