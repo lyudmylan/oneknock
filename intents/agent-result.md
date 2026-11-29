@@ -163,6 +163,13 @@ seconds, and the event arrives at the time T.
 21. The two tests that run the scenarios of the repository pass with the four new scenarios.
     test: `tests/product-test/run.test.ts::the command passes on the scenarios of the repository`
     test: `tests/product-test/run.test.ts::the two first scenarios pass`
+22. `POST /results` with a body that is not JSON gets 400, and with a body over the limit it gets 413,
+    as `POST /events` does. The channel holds nothing.
+    test: `tests/http/endpoint.test.ts::a result with a body that is not JSON or too large gets an error`
+23. A scenario with `steps`, with `settings` and with a `waitMs` of 1000, and a process that writes its
+    message 300 milliseconds after a call: the process has the settings in its environment, and the
+    scenario passes.
+    test: `tests/product-test/run.test.ts::a scenario with steps keeps its settings and its wait`
 
 The checks of the earlier intents stay as they are and still pass with `pnpm test`.
 
