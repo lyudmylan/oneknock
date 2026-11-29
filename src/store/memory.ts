@@ -1,6 +1,6 @@
 // The store of events in memory. It sits outside the core. The events do not survive a restart.
 
-import type { EventStore, WaitingEvent } from "../core/event-store.ts";
+import type { EventStore, StateBeforeResult, WaitingEvent } from "../core/event-store.ts";
 
 interface Entry {
   identity: string;
@@ -9,6 +9,7 @@ interface Entry {
   /** The time of the arrival, in milliseconds; undefined for an event that was first stored as closed. */
   arrivedAt: number | undefined;
   knocked: boolean;
+  hasResult: boolean;
 }
 
 /** Holds the state of each event in a map, by the identity and the start time. */
@@ -30,6 +31,7 @@ export class MemoryEventStore implements EventStore {
       state: "open",
       arrivedAt: arrivedAt.getTime(),
       knocked: false,
+      hasResult: false,
     });
     return true;
   }
@@ -38,7 +40,7 @@ export class MemoryEventStore implements EventStore {
     const key = this.key(identity, startTime);
     const entry = this.entries.get(key);
     if (entry === undefined) {
-      this.entries.set(key, { identity, startTime, state: "closed", arrivedAt: undefined, knocked: false });
+      this.entries.set(key, { identity, startTime, state: "closed", arrivedAt: undefined, knocked: false, hasResult: false });
     } else {
       entry.state = "closed";
     }
@@ -50,7 +52,7 @@ export class MemoryEventStore implements EventStore {
 
   async markKnocked(identity: string, startTime: string): Promise<boolean> {
     const entry = this.entries.get(this.key(identity, startTime));
-    if (entry === undefined || entry.state !== "open" || entry.knocked) {
+    if (entry === undefined || entry.state !== "open" || entry.knocked || entry.hasResult) {
       return false;
     }
     entry.knocked = true;
@@ -64,11 +66,33 @@ export class MemoryEventStore implements EventStore {
     }
   }
 
+  async markResult(identity: string, startTime: string): Promise<StateBeforeResult> {
+    const entry = this.entries.get(this.key(identity, startTime));
+    if (entry === undefined) {
+      return "unknown";
+    }
+    if (entry.hasResult) {
+      return "has result";
+    }
+    entry.hasResult = true;
+    if (entry.state === "closed") {
+      return "closed";
+    }
+    return entry.knocked ? "knocked" : "waiting";
+  }
+
+  async unmarkResult(identity: string, startTime: string): Promise<void> {
+    const entry = this.entries.get(this.key(identity, startTime));
+    if (entry !== undefined) {
+      entry.hasResult = false;
+    }
+  }
+
   async waitingSince(time: Date): Promise<WaitingEvent[]> {
     const limit = time.getTime();
     const waiting: { event: WaitingEvent; at: number }[] = [];
     for (const entry of this.entries.values()) {
-      if (entry.state === "open" && !entry.knocked && entry.arrivedAt !== undefined && entry.arrivedAt <= limit) {
+      if (entry.state === "open" && !entry.knocked && !entry.hasResult && entry.arrivedAt !== undefined && entry.arrivedAt <= limit) {
         waiting.push({ event: { identity: entry.identity, startTime: entry.startTime }, at: entry.arrivedAt });
       }
     }

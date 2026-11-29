@@ -1,0 +1,35 @@
+{
+  "name": "a result after the knock of the time limit gets a quiet message",
+  "settings": { "ONEKNOCK_TIME_LIMIT_SECONDS": "1" },
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    { "waitMs": 3000 },
+    {
+      "path": "/results",
+      "body": {
+        "identity": "event-1",
+        "startTime": "2026-11-20T08:00:00Z",
+        "inconclusive": false,
+        "text": "The agent ended its work late."
+      }
+    }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "event-1",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the time limit passed with no result"
+    },
+    {
+      "level": "quiet message",
+      "identity": "event-1",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the event got its knock before the result",
+      "text": "The agent ended its work late."
+    }
+  ]
+}

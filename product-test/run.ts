@@ -11,10 +11,15 @@ import { isDeepStrictEqual } from "node:util";
 import { readMessages } from "../src/channel/recording.ts";
 import type { Message } from "../src/core/channel.ts";
 
-/** A scenario is data: its name, the events to send, and the known answer. */
+/** A step of a scenario: a call to an address with a body, or a wait in milliseconds. */
+export type Step = { path: string; body: unknown } | { waitMs: number };
+
+/** A scenario is data: its name, the events to send or the steps to do (one of the two), and the known answer. */
 export interface Scenario {
   name: string;
-  events: unknown[];
+  events?: unknown[];
+  /** The calls and the waits, done in the order of the list. Each call must get the answer 200. */
+  steps?: Step[];
   messages: Message[];
   /** Names and values that the runner adds to the environment of the process of this scenario. */
   settings?: Record<string, string>;
@@ -119,6 +124,10 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
     expected: scenario.messages,
     actual: [],
   };
+  if ((scenario.events === undefined) === (scenario.steps === undefined)) {
+    result.reason = "a scenario must hold events or steps, and not both";
+    return result;
+  }
   const folder = await mkdtemp(join(tmpdir(), "oneknock-product-test-"));
   const recordFile = join(folder, "messages.jsonl");
   const [program, ...args] = options.command;
@@ -132,11 +141,17 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
   let code: number | null | undefined;
   try {
     const address = await readAddress(child, options.addressTimeoutMs);
-    for (const event of scenario.events) {
-      const response = await fetch(`${address}${scenario.path ?? "/events"}`, { method: "POST", body: JSON.stringify(event) });
+    const steps: Step[] =
+      scenario.steps ?? (scenario.events ?? []).map((body) => ({ path: scenario.path ?? "/events", body }));
+    for (const step of steps) {
+      if ("waitMs" in step) {
+        await new Promise((resolve) => setTimeout(resolve, step.waitMs));
+        continue;
+      }
+      const response = await fetch(`${address}${step.path}`, { method: "POST", body: JSON.stringify(step.body) });
       await response.arrayBuffer();
       if (response.status !== 200) {
-        result.reason = `an event got the answer ${response.status}, not 200`;
+        result.reason = `a call to ${step.path} got the answer ${response.status}, not 200`;
         return result;
       }
     }

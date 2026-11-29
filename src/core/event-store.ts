@@ -1,10 +1,13 @@
 // The interface through which the core keeps the state of the events it saw. The stores live outside the core.
 
-/** An event that waits: open, with no knock. */
+/** An event that waits: open, with no knock and no result. */
 export interface WaitingEvent {
   identity: string;
   startTime: string;
 }
+
+/** The state of an event at the moment its result arrives. */
+export type StateBeforeResult = "unknown" | "has result" | "closed" | "knocked" | "waiting";
 
 /**
  * The store of events. An event is named by its identity and its start time. Each operation is
@@ -20,10 +23,19 @@ export interface EventStore {
   close(identity: string, startTime: string): Promise<void>;
   /** Removes the event, so the store does not know it any more. */
   forget(identity: string, startTime: string): Promise<void>;
-  /** For an event that waits, stores that it got a knock and returns true. For each other event changes nothing and returns false. */
+  /** For an event that waits (open, no knock, no result), stores that it got a knock and returns true. For each other event changes nothing and returns false. */
   markKnocked(identity: string, startTime: string): Promise<boolean>;
   /** An open event that is marked as knocked waits again. */
   unmarkKnocked(identity: string, startTime: string): Promise<void>;
+  /**
+   * Gives the state that the event had before the call, the first of these that holds: `unknown` for an
+   * event that the store does not know, `has result`, `closed`, `knocked`, `waiting`. For `closed`,
+   * `knocked` and `waiting` it stores that the event has its result. For `unknown` and `has result` it
+   * changes nothing.
+   */
+  markResult(identity: string, startTime: string): Promise<StateBeforeResult>;
+  /** The event has no result again. */
+  unmarkResult(identity: string, startTime: string): Promise<void>;
   /** The events that wait and that arrived at the given time or before it, in the order of their arrival. */
   waitingSince(time: Date): Promise<WaitingEvent[]>;
 }

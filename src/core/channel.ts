@@ -11,6 +11,8 @@ export interface Message {
   identity: string;
   startTime: string;
   rule: string;
+  /** The text of the result, for a message that comes from a result. */
+  text?: string;
 }
 
 /** A channel takes a message from the core and delivers it. */

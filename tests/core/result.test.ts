@@ -1,0 +1,217 @@
+// The judgement at the result, with a channel that keeps its messages in a list.
+import { expect, test } from "vitest";
+
+import type { Channel, Message } from "../../src/core/channel.ts";
+import type { Event } from "../../src/core/event.ts";
+import { judgeEvent } from "../../src/core/judge.ts";
+import { judgeResult, type Result } from "../../src/core/result.ts";
+import type { Rule } from "../../src/core/rule.ts";
+import { judgeTimeLimit, TIME_LIMIT_RULE } from "../../src/core/time-limit.ts";
+import { MemoryEventStore } from "../../src/store/memory.ts";
+
+const T = new Date("2026-11-20T08:00:00Z");
+const LIMIT = 600;
+const at = (seconds: number): Date => new Date(T.getTime() + seconds * 1000);
+
+const urgentGetsKnock: Rule = {
+  name: "an urgent event gets a knock",
+  when: { value: "urgent", equals: true },
+  action: "knock",
+};
+
+function listChannel(): Channel & { messages: Message[] } {
+  const messages: Message[] = [];
+  return {
+    messages,
+    async send(message: Message): Promise<void> {
+      messages.push(message);
+    },
+  };
+}
+
+function event(values: Partial<Event> = {}): Event {
+  return {
+    state: "open",
+    identity: "event-1",
+    startTime: "2026-11-20T08:00:00Z",
+    urgent: false,
+    ...values,
+  };
+}
+
+function result(values: Partial<Result> = {}): Result {
+  return {
+    identity: "event-1",
+    startTime: "2026-11-20T08:00:00Z",
+    inconclusive: false,
+    text: "the text of the result",
+    ...values,
+  };
+}
+
+// intents/agent-result.md, check 1
+test("a result that is marked as inconclusive gets a knock", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  const judgement = await judgeResult(result({ inconclusive: true }), channel, store);
+  const expected: Message = {
+    level: "knock",
+    identity: "event-1",
+    startTime: "2026-11-20T08:00:00Z",
+    rule: "the result is marked as inconclusive",
+    text: "the text of the result",
+  };
+  expect(judgement).toEqual({ state: "waiting", message: expected });
+  expect(channel.messages).toEqual([expected]);
+});
+
+// intents/agent-result.md, check 2
+test("a result that no rule decides gets a knock until the model exists", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await judgeResult(result(), channel, store);
+  expect(channel.messages).toEqual([
+    {
+      level: "knock",
+      identity: "event-1",
+      startTime: "2026-11-20T08:00:00Z",
+      rule: "no model judges the result yet",
+      text: "the text of the result",
+    },
+  ]);
+});
+
+// intents/agent-result.md, check 3
+test("a result ends the wait for the time limit", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await judgeResult(result(), channel, store);
+  expect(channel.messages).toHaveLength(1);
+  expect(await judgeTimeLimit(at(LIMIT), LIMIT, channel, store)).toEqual({ sent: [], failed: [] });
+  expect(channel.messages).toHaveLength(1);
+});
+
+// intents/agent-result.md, check 4
+test("a result for an event that has its knock gets a quiet message", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event({ urgent: true }), [urgentGetsKnock], channel, store, T);
+  const judgement = await judgeResult(result({ inconclusive: true }), channel, store);
+  expect(judgement.state).toBe("knocked");
+  expect(channel.messages).toHaveLength(2);
+  expect(channel.messages[0]?.level).toBe("knock");
+  expect(channel.messages[1]).toEqual({
+    level: "quiet message",
+    identity: "event-1",
+    startTime: "2026-11-20T08:00:00Z",
+    rule: "the event got its knock before the result",
+    text: "the text of the result",
+  });
+});
+
+// intents/agent-result.md, check 5
+test("a result after the knock of the time limit gets a quiet message", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await judgeTimeLimit(at(LIMIT), LIMIT, channel, store);
+  expect(channel.messages[0]?.rule).toBe(TIME_LIMIT_RULE);
+  const judgement = await judgeResult(result(), channel, store);
+  expect(judgement.state).toBe("knocked");
+  expect(channel.messages).toHaveLength(2);
+  expect(channel.messages[1]).toEqual({
+    level: "quiet message",
+    identity: "event-1",
+    startTime: "2026-11-20T08:00:00Z",
+    rule: "the event got its knock before the result",
+    text: "the text of the result",
+  });
+});
+
+// intents/agent-result.md, check 6
+test("a result for a closed event gets a quiet message", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await judgeEvent(event({ state: "closed" }), [urgentGetsKnock], channel, store, T);
+  const judgement = await judgeResult(result(), channel, store);
+  expect(judgement.state).toBe("closed");
+  expect(channel.messages).toEqual([
+    {
+      level: "quiet message",
+      identity: "event-1",
+      startTime: "2026-11-20T08:00:00Z",
+      rule: "the event closed before the result",
+      text: "the text of the result",
+    },
+  ]);
+});
+
+// intents/agent-result.md, check 7
+test("a result for an event that is not known starts nothing", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  const judgement = await judgeResult(result(), channel, store);
+  expect(judgement).toEqual({ state: "unknown", message: undefined });
+  expect(channel.messages).toEqual([]);
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  expect(await store.waitingSince(T)).toEqual([{ identity: "event-1", startTime: "2026-11-20T08:00:00Z" }]);
+});
+
+// intents/agent-result.md, check 8
+test("a second result for one event starts nothing", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await judgeResult(result(), channel, store);
+  const second = await judgeResult(result({ inconclusive: true }), channel, store);
+  expect(second).toEqual({ state: "has result", message: undefined });
+  expect(channel.messages).toHaveLength(1);
+});
+
+// intents/agent-result.md, check 9
+test("two results at the same time give one message", async () => {
+  const messages: Message[] = [];
+  const channel: Channel = {
+    async send(message: Message): Promise<void> {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      messages.push(message);
+    },
+  };
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], listChannel(), store, T);
+  const states = await Promise.all([
+    judgeResult(result(), channel, store),
+    judgeResult(result(), channel, store),
+  ]);
+  expect(messages).toHaveLength(1);
+  expect(states.map((judgement) => judgement.state).sort()).toEqual(["has result", "waiting"]);
+});
+
+// intents/agent-result.md, check 10
+test("a result whose message failed is judged again", async () => {
+  const messages: Message[] = [];
+  let calls = 0;
+  const channel: Channel = {
+    async send(message: Message): Promise<void> {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error("the channel failed");
+      }
+      messages.push(message);
+    },
+  };
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await expect(judgeResult(result(), channel, store)).rejects.toThrow("the channel failed");
+  expect(await store.waitingSince(at(LIMIT))).toEqual([
+    { identity: "event-1", startTime: "2026-11-20T08:00:00Z" },
+  ]);
+  const second = await judgeResult(result(), channel, store);
+  expect(second.state).toBe("waiting");
+  expect(messages).toHaveLength(1);
+  expect(messages[0]?.level).toBe("knock");
+});
