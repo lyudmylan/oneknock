@@ -50,7 +50,8 @@ text `4`, the list `alerts`, and more values. Each item of `alerts` holds the va
     and for a faulty item also its position.
   - When the channel fails for an event, the endpoint goes on with the next events, and the answer at
     the end is 500 with `{"error": "the channel failed"}`. So the same call again sends the knock that
-    failed, and no second message for the other events.
+    failed, and no second message for the other events. This answer holds no list `faulty`: the line
+    for each faulty item is on the error output in this case too.
   - A name that the map does not hold gets 404. A method other than POST gets 405. The limit of the
     body and the answer for a body that is not JSON stay as they are for `POST /events`.
   - `POST /events` with the four values stays as it is.
@@ -88,8 +89,8 @@ The token of a sender, and a format that follows from the token. The configurati
 and the value for urgent stay in the first map until then. A group that Alertmanager cut with
 `max_alerts`: the value `truncatedAlerts` is not read. The labels and the annotations of an alert in
 the text of a knock. The lines for the configuration file of Alertmanager: they come with the setup of
-a team. A second format. The record of a refused call and of a faulty item: it comes with the record
-store. A change of a package file, of the contract, or of an intent that is already
+a team. A second format. A refused call and a faulty item in the record store: they come with the
+record store, and the line for each on the error output is in scope. A change of a package file, of the contract, or of an intent that is already
 merged.
 
 ## Acceptance checks
@@ -150,6 +151,12 @@ other.
     command: `sh -c '! grep -qi alertmanager src/http/endpoint.ts'`
 16. The test of the product passes with the scenarios of the folder, the two new ones included.
     command: `node product-test/run.ts`
+17. An endpoint with no `writeError`, and a call that the format refuses: the line goes to the error
+    output of the process.
+    test: `tests/http/endpoint.test.ts::with no writeError the line goes to the error output`
+18. A call with a faulty alert and an urgent alert, and a channel that fails: the answer is 500, and
+    `writeError` gets the line of the faulty alert.
+    test: `tests/http/endpoint.test.ts::a failed knock does not hide a faulty alert`
 
 The checks of the earlier intents stay as they are and still pass with `pnpm test`.
 
