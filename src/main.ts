@@ -42,9 +42,17 @@ server.listen(settings.port, settings.host, () => {
   console.log(`oneknock listens on http://${host}:${port}`);
 });
 
+// A check that never ends does not keep the process alive: the wait has a limit.
+const STOP_WAIT_MS = 5000;
+
 function stop(): void {
-  stopChecks();
-  server.close(() => process.exit(0));
+  const checkDone = stopChecks();
+  server.close(() => {
+    const limit = new Promise<void>((resolve) => {
+      setTimeout(resolve, STOP_WAIT_MS);
+    });
+    void Promise.race([checkDone, limit]).then(() => process.exit(0));
+  });
   server.closeAllConnections();
 }
 

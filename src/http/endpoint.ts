@@ -341,10 +341,9 @@ async function handleFormat(
 ): Promise<void> {
   const writeError = options.writeError ?? ((line: string) => console.error(line));
   const read = format.read(body);
-  if (read === "error") {
-    const error = "the body is not in the format of this address";
-    writeError(`${path}: ${error}`);
-    answer(res, 400, { error });
+  if ("reason" in read) {
+    writeError(`${path}: ${read.reason}`);
+    answer(res, 400, { error: read.reason });
     return;
   }
   for (const item of read.faulty) {

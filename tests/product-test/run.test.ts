@@ -368,7 +368,6 @@ test("an address that arrives in two parts is read complete", async () => {
   const source = fakeServer.replace(
     /server\.listen\(.*\n.*\n\}\);/,
     `server.listen(0, "127.0.0.1", () => {
-  const address = "http://127.0.0.1:" + server.address().port;
   process.stdout.write("oneknock listens on http://127.0.0.1:" + String(server.address().port).slice(0, 1));
   setTimeout(() => process.stdout.write(String(server.address().port).slice(1) + "\\n"), 300);
 });`,
@@ -376,7 +375,6 @@ test("an address that arrives in two parts is read complete", async () => {
   const command = await scriptCommand("split.mjs", source, "200", "0");
   const dir = await scenarioFolder([scenario("split", [event("a", true)], [])]);
   const results = await runScenarios(options(dir, { command }));
-  expect(results[0]?.reason).not.toBe("the messages differ from the known answer");
   expect(results[0]?.reason).toBeUndefined();
 });
 

@@ -100,3 +100,50 @@ test("the checks end at the stop", async () => {
   await pause(100);
   expect(calls).toBe(after);
 });
+
+// intents/work-item-63.md, check 1
+test("the end of the checks waits for the check that runs", async () => {
+  let release: () => void = () => {};
+  let started = 0;
+  const stop = startTimeLimitChecks(
+    10,
+    async () => {
+      started += 1;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { sent: [], failed: [] };
+    },
+    () => {},
+  );
+  await pause(60);
+  expect(started).toBe(1);
+  let settled = false;
+  const waiting = stop().then(() => {
+    settled = true;
+  });
+  await pause(30);
+  expect(settled).toBe(false);
+  release();
+  await waiting;
+  expect(settled).toBe(true);
+  await pause(60);
+  expect(started).toBe(1);
+
+  const idle = startTimeLimitChecks(1000, async () => ({ sent: [], failed: [] }), () => {});
+  await idle();
+
+  let calls = 0;
+  const throwing = startTimeLimitChecks(
+    10,
+    async () => {
+      calls += 1;
+      await pause(40);
+      throw new Error("the store broke");
+    },
+    () => {},
+  );
+  await pause(30);
+  await throwing();
+  expect(calls).toBe(1);
+});

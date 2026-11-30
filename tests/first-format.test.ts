@@ -13,8 +13,8 @@ test("the first map names the label severity and the value critical", () => {
     fingerprint,
   });
   const result = format?.read({ version: "4", alerts: [alert("critical", "a"), alert("warning", "b")] });
-  expect(result).not.toBe("error");
-  if (result === undefined || result === "error") {
+  expect(result).not.toHaveProperty("reason");
+  if (result === undefined || "reason" in result) {
     return;
   }
   expect(result.events.map((event) => event.urgent)).toEqual([true, false]);
