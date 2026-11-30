@@ -9,7 +9,7 @@ import { urgentGetsKnock } from "./first-rule.ts";
 import { createEndpoint } from "./http/endpoint.ts";
 import { readSettings, type Settings } from "./settings.ts";
 import { MemoryEventStore } from "./store/memory.ts";
-import { startTimeLimitChecks } from "./time-limit-checks.ts";
+import { startTimeLimitChecks, waitForChecks } from "./time-limit-checks.ts";
 
 let settings: Settings;
 try {
@@ -46,12 +46,10 @@ server.listen(settings.port, settings.host, () => {
 const STOP_WAIT_MS = 5000;
 
 function stop(): void {
-  const checkDone = stopChecks();
+  // The limit starts at the call of `stop`.
+  const waited = waitForChecks(stopChecks(), STOP_WAIT_MS);
   server.close(() => {
-    const limit = new Promise<void>((resolve) => {
-      setTimeout(resolve, STOP_WAIT_MS);
-    });
-    void Promise.race([checkDone, limit]).then(() => process.exit(0));
+    void waited.then(() => process.exit(0));
   });
   server.closeAllConnections();
 }

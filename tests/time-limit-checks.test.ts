@@ -1,7 +1,7 @@
 // The checks of the time limits, each interval.
 import { expect, test } from "vitest";
 
-import { startTimeLimitChecks } from "../src/time-limit-checks.ts";
+import { startTimeLimitChecks, waitForChecks } from "../src/time-limit-checks.ts";
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -146,4 +146,30 @@ test("the end of the checks waits for the check that runs", async () => {
   await pause(30);
   await throwing();
   expect(calls).toBe(1);
+});
+
+// intents/work-item-63.md, check 2
+test("the stop waits for the check that runs, up to a limit", async () => {
+  let release: () => void = () => {};
+  const done = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let settled = false;
+  const waiting = waitForChecks(done, 2000).then(() => {
+    settled = true;
+  });
+  await pause(50);
+  expect(settled).toBe(false);
+  release();
+  await waiting;
+  expect(settled).toBe(true);
+});
+
+// intents/work-item-63.md, check 2
+test("the stop does not wait for a check that never ends", async () => {
+  const started = Date.now();
+  await waitForChecks(new Promise<void>(() => {}), 50);
+  const elapsed = Date.now() - started;
+  expect(elapsed).toBeGreaterThanOrEqual(40);
+  expect(elapsed).toBeLessThan(1000);
 });

@@ -50,3 +50,17 @@ export function startTimeLimitChecks(
     return running ?? Promise.resolve();
   };
 }
+
+/**
+ * Waits for `done`, but for no longer than `limitMs` milliseconds: a check that never ends does not
+ * keep the caller waiting without end.
+ */
+export function waitForChecks(done: Promise<void>, limitMs: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, limitMs);
+    void done.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
