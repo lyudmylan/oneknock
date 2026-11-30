@@ -118,8 +118,10 @@ jobs:
             --allowedTools "Read(./**),Read(/${{ runner.temp }}/charter/**),Read(/${{ runner.temp }}/review/**),Glob(./**),Grep(./**),Bash(git diff:*),Bash(git log:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*)"
             --disallowedTools "Read(//proc/**),Read(./.git/**),Bash(git diff*--ou*),Bash(git log*--ou*),Bash(git diff*--no-i*)"
       # The report is the final answer of the reviewer. This step posts it, so the reviewer needs no command
-      # that writes to the code host. It takes the text from the first marker on, also when a sentence stands
-      # before it on the line; with no marker it posts nothing, and the next step fails the run.
+      # that writes to the code host. It takes the text from the last marker line that a line `Commit:` follows
+      # directly, so that a marker in a sentence before the report is left out; with no such line, from the first
+      # line with a marker on. A sentence before the last marker of the line is left out. With no marker it posts nothing, and the
+      # next step fails the run.
       - name: Post the report of the reviewer
         if: always()
         env:
@@ -134,7 +136,8 @@ jobs:
             exit 0
           fi
           jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$EXECUTION_FILE" \
-            | sed -n '/<!-- charter-intent-review -->/,$p' | sed '1s/^.*<!-- charter-intent-review -->/<!-- charter-intent-review -->/' \
+            | awk -v m='<!-- charter-intent-review -->' '{ l[NR] = $0 } !f && index($0, m) { f = NR } NR > 1 && /^Commit:/ && index(l[NR - 1], m) { s = NR - 1 }
+                END { if (!s) s = f; if (!s) exit; k = 0; while ((i = index(substr(l[s], k + 1), m)) > 0) k += i; print substr(l[s], k); for (n = s + 1; n <= NR; n++) print l[n] }' \
             > "$RUNNER_TEMP/review/report.md"
           # Code reads the answers of the report and writes the line of the highest open severity: the reviewer
           # chooses no severity. A report that lacks an answer is not complete, and it is not posted.
