@@ -1,0 +1,8 @@
+{
+  "name": "a call with a token that is not known starts nothing",
+  "token": "a-token-that-is-not-known-1234567890",
+  "events": [
+    { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": true }
+  ],
+  "messages": []
+}

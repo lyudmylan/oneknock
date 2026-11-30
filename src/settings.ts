@@ -5,6 +5,8 @@ export interface Settings {
   port: number;
   host: string;
   timeLimitSeconds: number;
+  /** The tokens that oneknock knows. Each one belongs to the first team. */
+  tokens: string[];
 }
 
 /** Reads the settings from the given environment. Throws an error that names the variable when one is wrong. */
@@ -34,10 +36,31 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     }
   }
   const host = env["ONEKNOCK_HOST"];
+  const tokens = readTokens(env["ONEKNOCK_TOKENS"]);
   return {
     recordFile,
     port,
     host: host === undefined || host === "" ? "127.0.0.1" : host,
     timeLimitSeconds,
+    tokens,
   };
+}
+
+const MIN_TOKEN_LENGTH = 16;
+
+/** Reads the list of tokens. An error names the variable and never holds a token. */
+function readTokens(text: string | undefined): string[] {
+  const tokens = (text ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+  if (tokens.length === 0) {
+    throw new Error("ONEKNOCK_TOKENS is not set: it holds the tokens that oneknock knows, separated by commas");
+  }
+  if (tokens.some((token) => token.length < MIN_TOKEN_LENGTH || /\s/.test(token))) {
+    throw new Error(
+      `ONEKNOCK_TOKENS holds a token that is shorter than ${MIN_TOKEN_LENGTH} characters or has a space inside`,
+    );
+  }
+  return tokens;
 }

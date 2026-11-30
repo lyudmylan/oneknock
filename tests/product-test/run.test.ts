@@ -394,6 +394,68 @@ process.on("SIGTERM", () => process.exit(0));
   expect(results[0]?.reason).toBe("no address");
 });
 
+// intents/work-item-68.md, check 9
+test("the runner makes its own token for each run", async () => {
+  const source = `
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+const server = createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    appendFileSync(process.env.ONEKNOCK_RECORD_FILE, JSON.stringify({
+      level: "quiet message",
+      identity: process.env.ONEKNOCK_TOKENS + "|" + (req.headers.authorization ?? "none"),
+      startTime: "s", rule: "r",
+    }) + "\\n");
+    res.writeHead(200); res.end("{}");
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("oneknock listens on http://127.0.0.1:" + server.address().port);
+});
+process.on("SIGTERM", () => process.exit(0));
+`;
+  const command = await scriptCommand("token.mjs", source);
+  const dir = await scenarioFolder([
+    { name: "one", events: [{}], messages: [] } as Scenario,
+    { name: "two", events: [{}], messages: [] } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir, { command }));
+  const tokens = results.map((result) => {
+    const identity = (result.actual[0] as { identity: string }).identity;
+    const [token, header] = identity.split("|") as [string, string];
+    expect(token.length).toBeGreaterThanOrEqual(16);
+    expect(header).toBe(`Bearer ${token}`);
+    return token;
+  });
+  expect(new Set(tokens).size).toBe(2);
+  const run = await readFile(join(defaultOptions.cwd, "product-test", "run.ts"), "utf8");
+  expect(run).toContain("randomBytes");
+  const files = await readdir(defaultOptions.scenariosDir);
+  for (const file of files) {
+    expect(await readFile(join(defaultOptions.scenariosDir, file), "utf8")).not.toMatch(/Bearer/i);
+  }
+});
+
+// intents/work-item-68.md, check 11
+test("a scenario with a token that is not known is checked", { timeout: 60_000 }, async () => {
+  const urgent = event("event-1", true);
+  const dir = await scenarioFolder([
+    { name: "expects a message", token: "a-token-that-is-not-known-1234", events: [urgent], messages: [knock("event-1")] } as unknown as Scenario,
+    { name: "no token, expects a message", token: null, events: [urgent], messages: [knock("event-1")] } as unknown as Scenario,
+    { name: "rejected", token: null, events: [urgent], messages: [] } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir));
+  expect(results.map((result) => result.passed)).toEqual([false, false, true]);
+  expect(results[0]?.reason).toBe("the messages differ from the known answer");
+  // A process that answers 200 to a call with no valid token fails the scenario.
+  const command = await scriptCommand("open.mjs", fakeServer, "200", "0");
+  const open = await scenarioFolder([{ name: "open", token: null, events: [urgent], messages: [] } as Scenario]);
+  const answered = await runScenarios(options(open, { command }));
+  expect(answered[0]?.passed).toBe(false);
+  expect(answered[0]?.reason).toContain("got the answer 200, not 401");
+});
+
 test("the command passes on the scenarios of the repository", { timeout: 60_000 }, async () => {
   const lines: string[] = [];
   expect(await runCommand(defaultOptions, (line) => lines.push(line))).toBe(0);

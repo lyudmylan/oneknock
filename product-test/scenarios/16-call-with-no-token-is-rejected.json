@@ -1,0 +1,8 @@
+{
+  "name": "a call with no token starts nothing",
+  "token": null,
+  "events": [
+    { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": true }
+  ],
+  "messages": []
+}
