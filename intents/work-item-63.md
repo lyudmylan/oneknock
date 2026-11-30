@@ -46,7 +46,8 @@ A change of the behaviour of the product that no point of the list names. The dr
 `plans/time-limit-knock.md` and `plans/alertmanager-format.md`, and the intents
 `intents/alertmanager-format.md` and `intents/work-item-67.md`. A point in a file that is closed to an
 agent run (the contract, `AGENTS.md`, and the other files that `boundary.no_write` closes). A new event
-format, a new address, a change of the token check, a change of the time limit itself.
+format, a new address, a change of the token check, a change of the time limit itself. A new setting or
+parameter of the process only to let a test set the limit of the stop.
 
 ## Acceptance checks
 
@@ -67,27 +68,32 @@ Each check proves one sentence of the goal or of the scope.
 3. The process ends with the exit code 0 after SIGTERM and after SIGINT. This test proves the exit only,
    not the wait; the wait is proved by check 2.
    test: `tests/process.test.ts::oneknock starts, takes an event, and stops`
-4. The Alertmanager format gives a reason, as text that is not empty, for a body that is no object, for one
+4. `stop` in `src/main.ts` gives the promise of `stopChecks` to `waitForChecks` with `STOP_WAIT_MS`, and
+   `process.exit(0)` runs only in the `then` of that wait. A process test of the wait would need a setting
+   for the limit and a check that stays open, a new seam in the product that is out of scope; so this call
+   is proved by a read of the text of `src/main.ts`, and check 2 proves the wait itself.
+   command: `node -e "const t=require('fs').readFileSync('src/main.ts','utf8');if(!/waitForChecks\(\s*stopChecks\(\)\s*,\s*STOP_WAIT_MS\s*\)/.test(t)||!/waited\.then\(.*process\.exit\(0\)/.test(t))process.exit(1)"`
+5. The Alertmanager format gives a reason, as text that is not empty, for a body that is no object, for one
    with a `version` other than "4", and for one with no list `alerts`; and it holds no value of the body.
    test: `tests/format/alertmanager.test.ts::a call that is not in the format gives an error`
-5. A call that is not in the format of its address gets 400 with the reason in `{ "error": ... }`, and
+6. A call that is not in the format of its address gets 400 with the reason in `{ "error": ... }`, and
    `writeError` gets one line with the path and the same reason.
    test: `tests/http/endpoint.test.ts::a call that is not in the format of its address gets 400 with the reason`
-6. The test "an address that arrives in two parts is read complete" holds no unused line `const address`
+7. The test "an address that arrives in two parts is read complete" holds no unused line `const address`
    and no assertion on the text of the reason, and it still passes.
    test: `tests/product-test/run.test.ts::an address that arrives in two parts is read complete`
-7. The test "a call with no valid token gets 401 and starts nothing" tries `Basic <known token>` on each of
+8. The test "a call with no valid token gets 401 and starts nothing" tries `Basic <known token>` on each of
    the four addresses, and each such call gets 401 and starts nothing.
    test: `tests/http/endpoint.test.ts::a call with no valid token gets 401 and starts nothing`
-8. Each `spawnSync` of `tests/process.test.ts` has a time limit.
+9. Each `spawnSync` of `tests/process.test.ts` has a time limit.
    command: `node -e "const t=require('fs').readFileSync('tests/process.test.ts','utf8');const c=t.split('spawnSync(').length-2;const n=t.split('timeout').length-1;if(c<1||n<c)process.exit(1)"`
    test: `tests/process.test.ts::oneknock does not start without a token`
-9. The product test passes: it sends only calls in the format, so no scenario changes: no scenario of `product-test/scenarios` shows the answer 400. The scenarios of the
+10. The product test passes: it sends only calls in the format, so no scenario changes: no scenario of `product-test/scenarios` shows the answer 400. The scenarios of the
    folder that show the unchanged behaviour of a call in a format are the ones that already send events
    through `/events/<name>`; no new scenario is needed, since the change touches only the answer to a call
    that is not in the format, which the product test does not send.
    command: `node product-test/run.ts`
-10. The checks on the core still pass, and the quality checks pass.
+11. The checks on the core still pass, and the quality checks pass.
    test: `tests/core/boundary.test.ts::the core imports no file outside the core`
    command: `pnpm typecheck && pnpm test`
 

@@ -45,7 +45,13 @@ server.listen(settings.port, settings.host, () => {
 // A check that never ends does not keep the process alive: the wait has a limit.
 const STOP_WAIT_MS = 5000;
 
+let stopping = false;
+
 function stop(): void {
+  if (stopping) {
+    return;
+  }
+  stopping = true;
   // The limit starts at the call of `stop`.
   const waited = waitForChecks(stopChecks(), STOP_WAIT_MS);
   server.close(() => {

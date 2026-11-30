@@ -1,12 +1,12 @@
 # Plan: the small points of the milestone are corrected (#63)
 
-Intent: `intents/work-item-63.md`, checks 1 to 9.
+Intent: `intents/work-item-63.md`, checks 1 to 11.
 
 ## Steps
 
 1. `src/time-limit-checks.ts`: keep the promise of the running check; the function that ends the checks
    returns it (or a settled promise), and no check starts after the end.
-2. `src/main.ts`: `stop` waits for that promise, bounded by 5 seconds, before `process.exit(0)`.
+2. `src/main.ts`: `stop` waits for that promise, bounded by 5 seconds with `waitForChecks(stopChecks(), STOP_WAIT_MS)`, before `process.exit(0)`. A second call of `stop` does nothing.
 3. `src/format/event-format.ts`, `src/format/alertmanager.ts`: `read` gives `{ reason }` for a call that is
    not in the format; the Alertmanager format names the wrong part and holds no value of the body.
 4. `src/http/endpoint.ts`: the answer 400 and the line to `writeError` hold the reason.
@@ -26,6 +26,8 @@ Intent: `intents/work-item-63.md`, checks 1 to 9.
 ## Tests
 
 - `tests/time-limit-checks.test.ts`: "the end of the checks waits for the check that runs" (new).
+- `tests/time-limit-checks.test.ts`: `waitForChecks` pending, settled, and at the limit (check 2).
+- `tests/process.test.ts`: the exit code after SIGTERM and SIGINT (check 3); the call of `waitForChecks` in `stop` is proved by the text read of check 4.
 - `tests/format/alertmanager.test.ts`: "a call that is not in the format gives an error" (reason, no body value).
 - `tests/http/endpoint.test.ts`: "a call that is not in the format of its address gets 400 with the reason"
   (renamed); "a call with no valid token gets 401 and starts nothing" (adds `Basic <known token>`).
