@@ -16,6 +16,8 @@ Work item: #<number>. Approval: a person merges the change request that adds thi
 
 ## Acceptance checks
 
+Each check proves one sentence of the goal or of the scope.
+
 ## Automatic checks
 
 1. <A result that a test or a command verifies.>
