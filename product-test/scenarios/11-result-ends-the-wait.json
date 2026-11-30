@@ -24,7 +24,8 @@
       "identity": "event-1",
       "startTime": "2026-11-20T08:00:00Z",
       "rule": "no model judges the result yet",
-      "text": "The agent found the cause and fixed it."
+      "text": "The agent found the cause and fixed it.",
+      "steps": []
     }
   ]
 }

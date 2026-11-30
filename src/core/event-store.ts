@@ -6,6 +6,12 @@ export interface WaitingEvent {
   startTime: string;
 }
 
+/** What the store keeps of a step: the tool call of the agent and its output. */
+export interface StepRecord {
+  call: string;
+  output: string;
+}
+
 /** The state of an event at the moment its result arrives. */
 export type StateBeforeResult = "unknown" | "has result" | "closed" | "knocked" | "waiting";
 
@@ -36,6 +42,10 @@ export interface EventStore {
   markResult(identity: string, startTime: string): Promise<StateBeforeResult>;
   /** The event has no result again. */
   unmarkResult(identity: string, startTime: string): Promise<void>;
+  /** Appends the step after the steps of the event and returns true, whatever its state is. For an unknown event changes nothing and returns false. */
+  addStep(identity: string, startTime: string, step: StepRecord): Promise<boolean>;
+  /** The steps of the event in the order of their arrival, or an empty list. */
+  steps(identity: string, startTime: string): Promise<StepRecord[]>;
   /** The events that wait and that arrived at the given time or before it, in the order of their arrival. */
   waitingSince(time: Date): Promise<WaitingEvent[]>;
 }

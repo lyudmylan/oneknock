@@ -1,5 +1,6 @@
 // The interface through which the core sends a message. The channels live outside the core.
 
+import type { StepRecord } from "./event-store.ts";
 import type { Action } from "./rule.ts";
 
 /** The level of a message: a knock or a quiet message. */
@@ -13,6 +14,8 @@ export interface Message {
   rule: string;
   /** The text of the result, for a message that comes from a result. */
   text?: string;
+  /** The steps of the event in the order of their arrival; only a knock that comes from a result has them. */
+  steps?: StepRecord[];
 }
 
 /** A channel takes a message from the core and delivers it. */

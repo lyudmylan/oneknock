@@ -57,6 +57,9 @@ export async function judgeResult(
   }
   const message: Message = { level, identity, startTime, rule, text };
   try {
+    if (level === "knock") {
+      message.steps = await store.steps(identity, startTime);
+    }
     await channel.send(message);
   } catch (error) {
     await store.unmarkResult(identity, startTime);

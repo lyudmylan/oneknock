@@ -1,0 +1,39 @@
+{
+  "name": "a knock from a result holds the steps of its event",
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/steps",
+      "body": { "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "call": "read the log of the service", "output": "disk is at 91 percent" }
+    },
+    {
+      "path": "/steps",
+      "body": { "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "call": "list the largest files", "output": "" }
+    },
+    {
+      "path": "/results",
+      "body": {
+        "identity": "event-1",
+        "startTime": "2026-11-20T08:00:00Z",
+        "inconclusive": true,
+        "text": "The agent could not find the cause."
+      }
+    }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "event-1",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the result is marked as inconclusive",
+      "text": "The agent could not find the cause.",
+      "steps": [
+        { "call": "read the log of the service", "output": "disk is at 91 percent" },
+        { "call": "list the largest files", "output": "" }
+      ]
+    }
+  ]
+}

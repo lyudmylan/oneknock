@@ -1,6 +1,6 @@
 // The store of events in memory. It sits outside the core. The events do not survive a restart.
 
-import type { EventStore, StateBeforeResult, WaitingEvent } from "../core/event-store.ts";
+import type { EventStore, StateBeforeResult, StepRecord, WaitingEvent } from "../core/event-store.ts";
 
 interface Entry {
   identity: string;
@@ -10,6 +10,7 @@ interface Entry {
   arrivedAt: number | undefined;
   knocked: boolean;
   hasResult: boolean;
+  steps: StepRecord[];
 }
 
 /** Holds the state of each event in a map, by the identity and the start time. */
@@ -32,6 +33,7 @@ export class MemoryEventStore implements EventStore {
       arrivedAt: arrivedAt.getTime(),
       knocked: false,
       hasResult: false,
+      steps: [],
     });
     return true;
   }
@@ -40,7 +42,7 @@ export class MemoryEventStore implements EventStore {
     const key = this.key(identity, startTime);
     const entry = this.entries.get(key);
     if (entry === undefined) {
-      this.entries.set(key, { identity, startTime, state: "closed", arrivedAt: undefined, knocked: false, hasResult: false });
+      this.entries.set(key, { identity, startTime, state: "closed", arrivedAt: undefined, knocked: false, hasResult: false, steps: [] });
     } else {
       entry.state = "closed";
     }
@@ -86,6 +88,20 @@ export class MemoryEventStore implements EventStore {
     if (entry !== undefined) {
       entry.hasResult = false;
     }
+  }
+
+  async addStep(identity: string, startTime: string, step: StepRecord): Promise<boolean> {
+    const entry = this.entries.get(this.key(identity, startTime));
+    if (entry === undefined) {
+      return false;
+    }
+    entry.steps.push({ call: step.call, output: step.output });
+    return true;
+  }
+
+  async steps(identity: string, startTime: string): Promise<StepRecord[]> {
+    const entry = this.entries.get(this.key(identity, startTime));
+    return entry === undefined ? [] : entry.steps.map((step) => ({ ...step }));
   }
 
   async waitingSince(time: Date): Promise<WaitingEvent[]> {

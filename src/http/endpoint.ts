@@ -6,6 +6,7 @@ import type { Channel } from "../core/channel.ts";
 import type { Event } from "../core/event.ts";
 import type { EventStore } from "../core/event-store.ts";
 import { judgeEvent } from "../core/judge.ts";
+import { recordStep, type Step } from "../core/step.ts";
 import { judgeResult, type Result } from "../core/result.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
@@ -88,6 +89,37 @@ export function checkResult(body: unknown): CheckedResult {
   return { result: { identity, startTime, inconclusive, text } };
 }
 
+type CheckedStep = { step: Step } | { error: string };
+
+/** Checks a parsed body at run time and returns the four values of a step, and no other value. */
+export function checkStep(body: unknown): CheckedStep {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return {
+      error: "the body must be a JSON object with the values identity, startTime, call and output",
+    };
+  }
+  const values = body as Record<string, unknown>;
+  for (const name of ["identity", "startTime", "call", "output"]) {
+    if (!Object.hasOwn(values, name) || values[name] === undefined) {
+      return { error: `the value ${name} is missing` };
+    }
+  }
+  const { identity, startTime, call, output } = values;
+  if (typeof identity !== "string" || identity === "") {
+    return { error: "the value identity must be text that is not empty" };
+  }
+  if (typeof startTime !== "string" || startTime === "") {
+    return { error: "the value startTime must be text that is not empty" };
+  }
+  if (typeof call !== "string" || call === "") {
+    return { error: "the value call must be text that is not empty" };
+  }
+  if (typeof output !== "string") {
+    return { error: "the value output must be text" };
+  }
+  return { step: { identity, startTime, call, output } };
+}
+
 function answer(
   res: ServerResponse,
   status: number,
@@ -148,7 +180,8 @@ async function handle(
   const path = (req.url ?? "").split("?")[0] as string;
   let format: EventFormat | undefined;
   const isResults = path === "/results";
-  if (path !== "/events" && !isResults) {
+  const isSteps = path === "/steps";
+  if (path !== "/events" && !isResults && !isSteps) {
     const name = path.startsWith("/events/") ? path.slice("/events/".length) : undefined;
     const formats = options.formats;
     if (name === undefined || formats === undefined || !Object.hasOwn(formats, name)) {
@@ -178,6 +211,10 @@ async function handle(
     answer(res, 400, { error: "the body is not JSON" });
     return;
   }
+  if (isSteps) {
+    await handleStep(res, options, path, body);
+    return;
+  }
   if (isResults) {
     await handleResult(res, options, path, body);
     return;
@@ -203,6 +240,32 @@ async function handle(
     answer(res, 200, { message: message?.level ?? null });
   } catch {
     answer(res, 500, { error: "the channel failed" });
+  }
+}
+
+/** A call with a step: the core stores it, and an unknown event gives one line to `writeError`. */
+async function handleStep(
+  res: ServerResponse,
+  options: EndpointOptions,
+  path: string,
+  body: unknown,
+): Promise<void> {
+  const checked = checkStep(body);
+  if ("error" in checked) {
+    answer(res, 400, { error: checked.error });
+    return;
+  }
+  try {
+    const known = await recordStep(checked.step, options.store);
+    if (!known) {
+      const writeError = options.writeError ?? ((line: string) => console.error(line));
+      writeError(
+        `${path}: no event is known for the identity ${JSON.stringify(checked.step.identity)} and the start time ${JSON.stringify(checked.step.startTime)}`,
+      );
+    }
+    answer(res, 200, { known });
+  } catch {
+    answer(res, 500, { error: "the step failed" });
   }
 }
 

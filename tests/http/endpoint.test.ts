@@ -377,6 +377,7 @@ test("a result gets its judgement through the endpoint", async () => {
       startTime: "2026-11-20T08:00:00Z",
       rule: "the result is marked as inconclusive",
       text: "the text of the result",
+      steps: [],
     },
   ]);
 });
@@ -482,4 +483,113 @@ test("a repeat of an open event gets the answer null", async () => {
   expect(second.status).toBe(200);
   expect(await second.json()).toEqual({ message: null });
   expect(channel.messages).toHaveLength(1);
+});
+
+const STEP = {
+  identity: "event-1",
+  startTime: "2026-11-20T08:00:00Z",
+  call: "read the log",
+  output: "disk is full",
+};
+
+function postStep(url: string, body: string): Promise<Response> {
+  return fetch(`${url}/steps`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+  });
+}
+
+async function startWithStore(
+  channel: Channel,
+  extra: Partial<EndpointOptions> = {},
+): Promise<{ url: string; store: MemoryEventStore }> {
+  const store = new MemoryEventStore();
+  const server = createEndpoint({ rules: [urgentGetsKnock], channel, store, ...extra });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store };
+}
+
+// intents/work-item-67.md, check 7
+test("a step is stored through the endpoint", async () => {
+  const channel = listChannel();
+  const { url, store } = await startWithStore(channel);
+  await post(url, JSON.stringify(event({ urgent: false })));
+  const response = await postStep(url, JSON.stringify(STEP));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ known: true });
+  expect(channel.messages).toEqual([]);
+  expect(await store.steps("event-1", STEP.startTime)).toEqual([
+    { call: "read the log", output: "disk is full" },
+  ]);
+});
+
+// intents/work-item-67.md, check 8
+test("a step for an event that is not known gets one line", async () => {
+  const channel = listChannel();
+  const lines: string[] = [];
+  const { url, store } = await startWithStore(channel, { writeError: (line) => lines.push(line) });
+  const response = await postStep(url, JSON.stringify(STEP));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ known: false });
+  expect(channel.messages).toEqual([]);
+  expect(await store.steps("event-1", STEP.startTime)).toEqual([]);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("event-1");
+  expect(lines[0]).toContain("2026-11-20T08:00:00Z");
+});
+
+// intents/work-item-67.md, check 9
+test("a step with a missing or wrong value gets an error", async () => {
+  const channel = listChannel();
+  const { url, store } = await startWithStore(channel);
+  await post(url, JSON.stringify(event({ urgent: false })));
+  const without = (name: string): Record<string, unknown> => {
+    const { [name]: _dropped, ...rest } = STEP as Record<string, unknown>;
+    return rest;
+  };
+  const bodies: Array<[string, Record<string, unknown>]> = [
+    ["identity", without("identity")],
+    ["startTime", without("startTime")],
+    ["call", without("call")],
+    ["output", without("output")],
+    ["output", { ...STEP, output: 5 }],
+    ["call", { ...STEP, call: "" }],
+  ];
+  for (const [name, body] of bodies) {
+    const response = await postStep(url, JSON.stringify(body));
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toContain(name);
+  }
+  expect(await store.steps("event-1", STEP.startTime)).toEqual([]);
+  const empty = await postStep(url, JSON.stringify({ ...STEP, output: "" }));
+  expect(empty.status).toBe(200);
+  expect(await store.steps("event-1", STEP.startTime)).toEqual([{ call: "read the log", output: "" }]);
+});
+
+// intents/work-item-67.md, check 10
+test("another method, a body that is not JSON, and a body too large on the address of steps get an error", async () => {
+  const { url, store } = await startWithStore(listChannel());
+  await post(url, JSON.stringify(event({ urgent: false })));
+  expect((await fetch(`${url}/steps`)).status).toBe(405);
+  expect((await postStep(url, "{not json")).status).toBe(400);
+  const large = await postStep(url, JSON.stringify({ ...STEP, filler: "x".repeat(1024 * 1024 + 1) }));
+  expect(large.status).toBe(413);
+  expect(await store.steps("event-1", STEP.startTime)).toEqual([]);
+});
+
+// intents/work-item-67.md, check 11
+test("a knock from a result through the endpoint holds the steps", async () => {
+  const channel = listChannel();
+  const { url } = await startWithStore(channel);
+  await post(url, JSON.stringify(event({ urgent: false })));
+  await postStep(url, JSON.stringify(STEP));
+  await postStep(url, JSON.stringify({ ...STEP, call: "list the files", output: "" }));
+  await postResult(url, JSON.stringify(RESULT));
+  expect(channel.messages).toHaveLength(1);
+  expect(channel.messages[0]?.steps).toEqual([
+    { call: "read the log", output: "disk is full" },
+    { call: "list the files", output: "" },
+  ]);
 });
