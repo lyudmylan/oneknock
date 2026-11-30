@@ -456,7 +456,7 @@ test("a scenario with a token that is not known is checked", { timeout: 60_000 }
   expect(answered[0]?.reason).toContain("got the answer 200, not 401");
 });
 
-test("the command passes on the scenarios of the repository",{ timeout: 60_000 }, async () => {
+test("the command passes on the scenarios of the repository", { timeout: 60_000 }, async () => {
   const lines: string[] = [];
   expect(await runCommand(defaultOptions, (line) => lines.push(line))).toBe(0);
   const files = (await readdir(defaultOptions.scenariosDir)).filter((name) => name.endsWith(".json"));

@@ -210,7 +210,7 @@ async function handle(
   if (problem !== undefined) {
     req.resume();
     const writeError = options.writeError ?? ((line: string) => console.error(line));
-    writeError(`${req.method ?? ""} ${path}: ${problem}`);
+    writeError(`${req.method ?? ""} ${path.slice(0, 200)}: ${problem}`);
     answer(res, 401, { error: "a valid token is needed" }, { "www-authenticate": "Bearer" });
     return;
   }

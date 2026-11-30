@@ -72,7 +72,8 @@ test("the endpoint gives the core the time of the arrival", async () => {
   const fixed = new Date("2026-11-20T08:00:05Z");
   const store = new MemoryEventStore();
   const server = createEndpoint({
-    rules: [urgentGetsKnock], tokens: TOKENS,
+    rules: [urgentGetsKnock],
+    tokens: TOKENS,
     channel: listChannel(),
     store,
     now: () => fixed,
@@ -120,7 +121,8 @@ async function startWithFormats(channel: Channel, extra: Partial<EndpointOptions
   const store = new MemoryEventStore();
   const lines: string[] = [];
   const server = createEndpoint({
-    rules: [urgentGetsKnock], tokens: TOKENS,
+    rules: [urgentGetsKnock],
+    tokens: TOKENS,
     channel,
     store,
     formats,
@@ -424,7 +426,8 @@ test("a result for an event that is not known gets null and one line", async () 
   const channel = listChannel();
   const lines: string[] = [];
   const server = createEndpoint({
-    rules: [urgentGetsKnock], tokens: TOKENS,
+    rules: [urgentGetsKnock],
+    tokens: TOKENS,
     channel,
     store: new MemoryEventStore(),
     writeError: (line) => lines.push(line),
@@ -708,4 +711,11 @@ test("a token of another length is rejected", async () => {
   expect(lines).toHaveLength(4);
   const source = await readFile(join(import.meta.dirname, "../../src/http/endpoint.ts"), "utf8");
   expect(source).toContain("timingSafeEqual");
+});
+
+test("the path in the line of a rejected call is cut to 200 characters", async () => {
+  const { url, lines } = await startWithFormats(listChannel());
+  const res = await call(url, `/${"a".repeat(5000)}`, {}, "{}");
+  expect(res.status).toBe(401);
+  expect(lines).toEqual([`POST /${"a".repeat(199)}: no token`]);
 });

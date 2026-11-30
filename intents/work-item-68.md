@@ -93,8 +93,8 @@ Each check proves one sentence of the goal or of the scope.
    holds no token. With it, the process takes an event with the token and rejects one without it.
    test: `tests/process.test.ts::oneknock does not start without a token`
    test: `tests/process.test.ts::oneknock starts, takes an event, and stops`
-9. No token stands in the repository: the files of `src/` and `product-test/` hold no token as a literal
-   outside the tests, and the runner makes its token at run time.
+9. The runner makes its own token at run time, a new one for each scenario, and the scenario files hold
+   no `Bearer` and no token.
    test: `tests/product-test/run.test.ts::the runner makes its own token for each run`
 10. The test of the product passes with the scenarios of the folder. The scenarios that show the change
     are `16-call-with-no-token-is-rejected.json` and `17-call-with-unknown-token-is-rejected.json`; the
