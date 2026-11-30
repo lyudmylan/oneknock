@@ -13,7 +13,8 @@ ones of that version.
   person started the second read by hand. The versions after 0.3.29 give the reviewer one diff file for
   each changed file, and the workflow starts one second read by itself when the report names files as not
   read. They also drop a small point on the intent of a planned run with a reason, where 0.3.29 moved it to
-  the issue of the small points.
+  the issue of the small points. This rule is in the brief that the script of a run gives to its agent, and
+  the rules file does not change: it names the three ways, and each of them stays.
 - `charter.toml`: the version 0.3.33. The leader approved the line before the change. No other line of the
   contract changes.
 - `.github/workflows/review-code.yml` and `.github/workflows/review-intents.yml`: the files that
