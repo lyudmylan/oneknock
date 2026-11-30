@@ -3,20 +3,24 @@ import { expect, test } from "vitest";
 
 import { readSettings } from "../src/settings.ts";
 
+// A token for the tests only: it is 16 characters long and belongs to no process.
+const TOKEN = "test-token-000001";
+const base = { ONEKNOCK_RECORD_FILE: "a", ONEKNOCK_TOKENS: TOKEN };
+
 // intents/http-endpoint.md, check 12
 test("the settings have their defaults", () => {
-  expect(readSettings({ ONEKNOCK_RECORD_FILE: "messages.jsonl" })).toEqual({
+  expect(readSettings({ ONEKNOCK_RECORD_FILE: "messages.jsonl", ONEKNOCK_TOKENS: TOKEN })).toEqual({
     recordFile: "messages.jsonl",
     port: 8080,
     host: "127.0.0.1",
     timeLimitSeconds: 600,
+    tokens: [TOKEN],
   });
 });
 
 // intents/time-limit-knock.md, check 11
 test("the time limit is a number of seconds from 1 to 86400", () => {
-  const read = (value?: string) =>
-    readSettings({ ONEKNOCK_RECORD_FILE: "a", ONEKNOCK_TIME_LIMIT_SECONDS: value }).timeLimitSeconds;
+  const read = (value?: string) => readSettings({ ...base, ONEKNOCK_TIME_LIMIT_SECONDS: value }).timeLimitSeconds;
   expect(read()).toBe(600);
   expect(read("90")).toBe(90);
   expect(read("86400")).toBe(86400);
@@ -26,11 +30,7 @@ test("the time limit is a number of seconds from 1 to 86400", () => {
 });
 
 test("the settings read the port and the host", () => {
-  const settings = readSettings({
-    ONEKNOCK_RECORD_FILE: "messages.jsonl",
-    ONEKNOCK_PORT: "0",
-    ONEKNOCK_HOST: "0.0.0.0",
-  });
+  const settings = readSettings({ ...base, ONEKNOCK_PORT: "0", ONEKNOCK_HOST: "0.0.0.0" });
   expect(settings.port).toBe(0);
   expect(settings.host).toBe("0.0.0.0");
 });
@@ -38,17 +38,43 @@ test("the settings read the port and the host", () => {
 // intents/review-corrections.md, check 6
 test("the port is a plain number in the range", () => {
   for (const text of [" ", "0x10", "1e3", "80.0", "-1", "65536"]) {
-    expect(() => readSettings({ ONEKNOCK_RECORD_FILE: "a", ONEKNOCK_PORT: text })).toThrow(
-      "ONEKNOCK_PORT",
-    );
+    expect(() => readSettings({ ...base, ONEKNOCK_PORT: text })).toThrow("ONEKNOCK_PORT");
   }
-  expect(readSettings({ ONEKNOCK_RECORD_FILE: "a", ONEKNOCK_PORT: "0" }).port).toBe(0);
-  expect(readSettings({ ONEKNOCK_RECORD_FILE: "a", ONEKNOCK_PORT: "8080" }).port).toBe(8080);
+  expect(readSettings({ ...base, ONEKNOCK_PORT: "0" }).port).toBe(0);
+  expect(readSettings({ ...base, ONEKNOCK_PORT: "8080" }).port).toBe(8080);
 });
 
 test("the settings refuse a missing file and a wrong port", () => {
-  expect(() => readSettings({})).toThrow("ONEKNOCK_RECORD_FILE");
-  expect(() => readSettings({ ONEKNOCK_RECORD_FILE: "a", ONEKNOCK_PORT: "x" })).toThrow(
-    "ONEKNOCK_PORT",
-  );
+  expect(() => readSettings({ ONEKNOCK_TOKENS: TOKEN })).toThrow("ONEKNOCK_RECORD_FILE");
+  expect(() => readSettings({ ...base, ONEKNOCK_PORT: "x" })).toThrow("ONEKNOCK_PORT");
+});
+
+// intents/work-item-68.md, check 1
+test("the settings read the tokens", () => {
+  const second = "test-token-000002";
+  expect(readSettings({ ...base, ONEKNOCK_TOKENS: `  ${TOKEN} , ${second},, ,` }).tokens).toEqual([TOKEN, second]);
+  expect(readSettings({ ...base, ONEKNOCK_TOKENS: TOKEN }).tokens).toEqual([TOKEN]);
+});
+
+// intents/work-item-68.md, check 2
+test("the settings refuse a missing or a wrong token", () => {
+  const short = "short-token-15ch";
+  expect(short).toHaveLength(16);
+  const wrong = ["", " , ,", "abc", "has a space inside it", `${TOKEN},tiny`, `${TOKEN},with space inside`];
+  for (const value of [undefined, ...wrong]) {
+    let message = "";
+    try {
+      readSettings({ ONEKNOCK_RECORD_FILE: "a", ONEKNOCK_TOKENS: value });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain("ONEKNOCK_TOKENS");
+    expect(message).not.toContain(TOKEN);
+    expect(message).not.toContain("tiny");
+    expect(message).not.toContain("abc");
+    expect(message).not.toContain("with space");
+  }
+  // 15 characters is too short, 16 is enough.
+  expect(() => readSettings({ ...base, ONEKNOCK_TOKENS: "a".repeat(15) })).toThrow("ONEKNOCK_TOKENS");
+  expect(readSettings({ ...base, ONEKNOCK_TOKENS: "a".repeat(16) }).tokens).toEqual(["a".repeat(16)]);
 });

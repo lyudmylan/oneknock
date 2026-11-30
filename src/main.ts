@@ -21,7 +21,13 @@ try {
 
 const channel = new RecordingChannel(settings.recordFile);
 const store = new MemoryEventStore();
-const server = createEndpoint({ rules: [urgentGetsKnock], channel, store, formats: firstFormats });
+const server = createEndpoint({
+  rules: [urgentGetsKnock],
+  channel,
+  store,
+  formats: firstFormats,
+  tokens: settings.tokens,
+});
 
 // The time limits are in the store, so a check each second holds no state of its own.
 const stopChecks = startTimeLimitChecks(

@@ -5,6 +5,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -27,6 +28,8 @@ export interface Scenario {
   waitMs?: number;
   /** The address of the calls of this scenario. Without it the address is `/events`. */
   path?: string;
+  /** The text to send as the token in place of the token of the runner, or null to send no token. */
+  token?: string | null;
 }
 
 /** The result of one scenario. */
@@ -128,12 +131,24 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
     result.reason = "a scenario must hold events or steps, and not both";
     return result;
   }
+  if (Object.hasOwn(scenario, "token") && scenario.token !== null && typeof scenario.token !== "string") {
+    result.reason = "the value token must be text or null";
+    return result;
+  }
   const folder = await mkdtemp(join(tmpdir(), "oneknock-product-test-"));
   const recordFile = join(folder, "messages.jsonl");
+  // The token is made for each scenario at run time: no token stands in a file.
+  const runnerToken = randomBytes(24).toString("hex");
+  const hasToken = Object.hasOwn(scenario, "token");
+  const sentToken = hasToken ? scenario.token : runnerToken;
+  const expectedStatus = hasToken ? 401 : 200;
   const [program, ...args] = options.command;
   const child = spawn(program as string, args, {
     cwd: options.cwd,
-    env: { ...process.env, ...scenario.settings, ONEKNOCK_RECORD_FILE: recordFile, ONEKNOCK_PORT: "0" },
+    env: { ...process.env, ...scenario.settings, ONEKNOCK_RECORD_FILE: recordFile,
+      ONEKNOCK_PORT: "0",
+      ONEKNOCK_TOKENS: runnerToken,
+    },
     stdio: ["ignore", "pipe", "inherit"],
   });
   // A spawn error reaches readAddress; this listener keeps a later one from going unhandled.
@@ -148,10 +163,18 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
         await new Promise((resolve) => setTimeout(resolve, step.waitMs));
         continue;
       }
-      const response = await fetch(`${address}${step.path}`, { method: "POST", body: JSON.stringify(step.body) });
+      const headers: Record<string, string> = {};
+      if (sentToken !== null && sentToken !== undefined) {
+        headers["authorization"] = `Bearer ${sentToken}`;
+      }
+      const response = await fetch(`${address}${step.path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(step.body),
+      });
       await response.arrayBuffer();
-      if (response.status !== 200) {
-        result.reason = `a call to ${step.path} got the answer ${response.status}, not 200`;
+      if (response.status !== expectedStatus) {
+        result.reason = `a call to ${step.path} got the answer ${response.status}, not ${expectedStatus}`;
         return result;
       }
     }

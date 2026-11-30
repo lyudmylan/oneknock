@@ -1,5 +1,7 @@
 // The HTTP endpoint, with a channel that keeps its messages in a list.
+import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 
 import { afterEach, expect, test, vi } from "vitest";
@@ -12,6 +14,16 @@ import { urgentGetsKnock } from "../../src/first-rule.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
 
 const servers: Server[] = [];
+
+// Tokens for the tests only: each one is at least 16 characters long and belongs to no process.
+const TOKEN = "test-token-000001";
+const TOKEN_2 = "test-token-000002";
+const TOKENS = [TOKEN, TOKEN_2];
+
+// The calls of this file carry the token, unless a test sets its own header or uses the global fetch.
+const rawFetch = globalThis.fetch;
+const fetch: typeof globalThis.fetch = (input, init) =>
+  rawFetch(input, { ...init, headers: { authorization: `Bearer ${TOKEN}`, ...(init?.headers as Record<string, string>) } });
 
 afterEach(async () => {
   for (const server of servers.splice(0)) {
@@ -31,7 +43,7 @@ function listChannel(): Channel & { messages: Message[] } {
 }
 
 async function start(channel: Channel): Promise<string> {
-  const server = createEndpoint({ rules: [urgentGetsKnock], channel, store: new MemoryEventStore() });
+  const server = createEndpoint({ rules: [urgentGetsKnock], tokens: TOKENS, channel, store: new MemoryEventStore() });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -60,7 +72,7 @@ test("the endpoint gives the core the time of the arrival", async () => {
   const fixed = new Date("2026-11-20T08:00:05Z");
   const store = new MemoryEventStore();
   const server = createEndpoint({
-    rules: [urgentGetsKnock],
+    rules: [urgentGetsKnock], tokens: TOKENS,
     channel: listChannel(),
     store,
     now: () => fixed,
@@ -108,7 +120,7 @@ async function startWithFormats(channel: Channel, extra: Partial<EndpointOptions
   const store = new MemoryEventStore();
   const lines: string[] = [];
   const server = createEndpoint({
-    rules: [urgentGetsKnock],
+    rules: [urgentGetsKnock], tokens: TOKENS,
     channel,
     store,
     formats,
@@ -412,7 +424,7 @@ test("a result for an event that is not known gets null and one line", async () 
   const channel = listChannel();
   const lines: string[] = [];
   const server = createEndpoint({
-    rules: [urgentGetsKnock],
+    rules: [urgentGetsKnock], tokens: TOKENS,
     channel,
     store: new MemoryEventStore(),
     writeError: (line) => lines.push(line),
@@ -505,7 +517,7 @@ async function startWithStore(
   extra: Partial<EndpointOptions> = {},
 ): Promise<{ url: string; store: MemoryEventStore }> {
   const store = new MemoryEventStore();
-  const server = createEndpoint({ rules: [urgentGetsKnock], channel, store, ...extra });
+  const server = createEndpoint({ rules: [urgentGetsKnock], tokens: TOKENS, channel, store, ...extra });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store };
@@ -592,4 +604,108 @@ test("a knock from a result through the endpoint holds the steps", async () => {
     { call: "read the log", output: "disk is full" },
     { call: "list the files", output: "" },
   ]);
+});
+
+// intents/work-item-68.md, checks 3 to 7
+const PATHS = ["/events", "/events/alertmanager", "/results", "/steps"];
+const BODIES: Record<string, string> = {
+  "/events": JSON.stringify(event()),
+  "/events/alertmanager": group(alertOf("1", "critical")),
+  "/results": JSON.stringify(RESULT),
+  "/steps": JSON.stringify(STEP),
+};
+
+function call(
+  url: string,
+  path: string,
+  headers: Record<string, string>,
+  body = "{}",
+  method = "POST",
+): Promise<Response> {
+  return rawFetch(`${url}${path}`, { method, headers, body: method === "POST" ? body : undefined });
+}
+
+test("a call with no valid token gets 401 and starts nothing", async () => {
+  const channel = listChannel();
+  const { url, store, lines } = await startWithFormats(channel);
+  const headers: Array<Record<string, string>> = [
+    {},
+    { authorization: "Basic dGVzdDp0ZXN0" },
+    { authorization: "Bearer" },
+    { authorization: "Bearer " },
+    { authorization: "Bearer test-token-999999" },
+    { authorization: TOKEN },
+  ];
+  for (const path of PATHS) {
+    for (const header of headers) {
+      const response = await call(url, path, header, BODIES[path]);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe("Bearer");
+      expect(await response.json()).toEqual({ error: "a valid token is needed" });
+    }
+  }
+  expect(lines).toHaveLength(PATHS.length * headers.length);
+  expect(channel.messages).toEqual([]);
+  expect(await store.waitingSince(new Date(Date.now() + 1000))).toEqual([]);
+});
+
+test("the token is checked before the address and the method", async () => {
+  const { url } = await startWithFormats(listChannel());
+  const none = {};
+  const good = { authorization: `Bearer ${TOKEN}` };
+  expect((await call(url, "/other", none)).status).toBe(401);
+  expect((await call(url, "/events/unknown", none)).status).toBe(401);
+  expect((await call(url, "/events", none, "", "GET")).status).toBe(401);
+  expect((await call(url, "/events", none, "", "PUT")).status).toBe(401);
+  expect((await call(url, "/other", good)).status).toBe(404);
+  expect((await call(url, "/events", good, "", "GET")).status).toBe(405);
+});
+
+test("a call with a valid token is accepted", async () => {
+  const channel = listChannel();
+  const { url } = await startWithFormats(channel);
+  await call(url, "/events", { authorization: `Bearer ${TOKEN}` }, JSON.stringify(event({ urgent: false })));
+  for (const token of TOKENS) {
+    for (const path of PATHS) {
+      const response = await call(url, path, { authorization: `bearer  ${token} ` }, BODIES[path]);
+      expect(response.status).toBe(200);
+    }
+  }
+  expect(channel.messages.length).toBeGreaterThan(0);
+});
+
+test("a rejected call gives one line with no token", async () => {
+  const channel = listChannel();
+  const { url, lines } = await startWithFormats(channel);
+  const sent = "test-token-999999";
+  await call(url, "/events", {}, "{}");
+  await call(url, "/events/alertmanager", { authorization: `Bearer ${sent}` }, "{}");
+  await call(url, "/results", {}, "{not json");
+  const large = await call(url, "/steps", {}, JSON.stringify({ filler: "x".repeat(1024 * 1024 + 1) }));
+  expect(large.status).toBe(401);
+  expect((await call(url, "/events", {}, "{not json")).status).toBe(401);
+  expect(lines).toEqual([
+    "POST /events: no token",
+    "POST /events/alertmanager: unknown token",
+    "POST /results: no token",
+    "POST /steps: no token",
+    "POST /events: no token",
+  ]);
+  for (const line of lines) {
+    expect(line).not.toContain(sent);
+    for (const token of TOKENS) {
+      expect(line).not.toContain(token);
+    }
+  }
+});
+
+test("a token of another length is rejected", async () => {
+  const { url, lines } = await startWithFormats(listChannel());
+  for (const token of ["a", "x".repeat(5000), `${TOKEN}0`, TOKEN.slice(0, -1)]) {
+    const response = await call(url, "/events", { authorization: `Bearer ${token}` }, JSON.stringify(event()));
+    expect(response.status).toBe(401);
+  }
+  expect(lines).toHaveLength(4);
+  const source = await readFile(join(import.meta.dirname, "../../src/http/endpoint.ts"), "utf8");
+  expect(source).toContain("timingSafeEqual");
 });

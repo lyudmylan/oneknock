@@ -78,5 +78,7 @@ minutes. A second use case comes later.
 
 The repository holds the first code of the core, an HTTP endpoint for events, steps and results that reads the format of
 Alertmanager, a store of events in memory and a recording channel today, and oneknock starts as one
-process. [`architecture.md`](architecture.md) says how oneknock
+process. Each call to the endpoint carries a token, and a call with no valid token gets 401 and starts
+nothing. The tokens come from a setting of the process, all of them for the first team, and no token
+stands in the repository. [`architecture.md`](architecture.md) says how oneknock
 is built.

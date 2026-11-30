@@ -1,5 +1,6 @@
 // The HTTP endpoint: it accepts an event, checks it, and passes it to the core. It sits outside the core.
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import type { Channel } from "../core/channel.ts";
@@ -19,6 +20,8 @@ export interface EndpointOptions {
   rules: readonly Rule[];
   channel: Channel;
   store: EventStore;
+  /** The tokens that oneknock knows. A call with no one of them is rejected with 401. */
+  tokens: readonly string[];
   /** Gives the time of the call as a Date. Without it the endpoint reads the clock. */
   now?: () => Date;
   /** The event formats by name: `POST /events/<name>` reads its body with the format of this name. */
@@ -159,10 +162,34 @@ function readBody(req: IncomingMessage, onTooLarge: () => void): Promise<string 
   });
 }
 
+function digest(text: string): Buffer {
+  return createHash("sha256").update(text).digest();
+}
+
+/** The reason why a call has no valid token, or undefined when it has one. */
+function tokenProblem(req: IncomingMessage, known: readonly Buffer[]): "no token" | "unknown token" | undefined {
+  const header = req.headers.authorization;
+  const found = header === undefined ? null : /^Bearer[ \t]+(\S+)[ \t]*$/i.exec(header);
+  if (found?.[1] === undefined) {
+    return "no token";
+  }
+  // Hashes have equal length, so the comparison takes the same time for each place of a difference.
+  // Each known token is compared: the loop does not stop at the first match.
+  const sent = digest(found[1]);
+  let valid = false;
+  for (const hash of known) {
+    if (timingSafeEqual(sent, hash)) {
+      valid = true;
+    }
+  }
+  return valid ? undefined : "unknown token";
+}
+
 /** Creates the server of the endpoint. The caller starts it with listen. */
 export function createEndpoint(options: EndpointOptions): Server {
+  const known = options.tokens.map(digest);
   return createServer((req, res) => {
-    handle(req, res, options).catch(() => {
+    handle(req, res, options, known).catch(() => {
       if (!res.headersSent) {
         answer(res, 500, { error: "the request failed" });
       } else {
@@ -176,8 +203,17 @@ async function handle(
   req: IncomingMessage,
   res: ServerResponse,
   options: EndpointOptions,
+  known: readonly Buffer[],
 ): Promise<void> {
   const path = (req.url ?? "").split("?")[0] as string;
+  const problem = tokenProblem(req, known);
+  if (problem !== undefined) {
+    req.resume();
+    const writeError = options.writeError ?? ((line: string) => console.error(line));
+    writeError(`${req.method ?? ""} ${path}: ${problem}`);
+    answer(res, 401, { error: "a valid token is needed" }, { "www-authenticate": "Bearer" });
+    return;
+  }
   let format: EventFormat | undefined;
   const isResults = path === "/results";
   const isSteps = path === "/steps";
