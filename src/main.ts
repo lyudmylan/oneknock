@@ -9,7 +9,7 @@ import { urgentGetsKnock } from "./first-rule.ts";
 import { createEndpoint } from "./http/endpoint.ts";
 import { readSettings, type Settings } from "./settings.ts";
 import { MemoryEventStore } from "./store/memory.ts";
-import { startTimeLimitChecks } from "./time-limit-checks.ts";
+import { startTimeLimitChecks, waitForChecks } from "./time-limit-checks.ts";
 
 let settings: Settings;
 try {
@@ -42,9 +42,21 @@ server.listen(settings.port, settings.host, () => {
   console.log(`oneknock listens on http://${host}:${port}`);
 });
 
+// A check that never ends does not keep the process alive: the wait has a limit.
+const STOP_WAIT_MS = 5000;
+
+let stopping = false;
+
 function stop(): void {
-  stopChecks();
-  server.close(() => process.exit(0));
+  if (stopping) {
+    return;
+  }
+  stopping = true;
+  // The limit starts at the call of `stop`.
+  const waited = waitForChecks(stopChecks(), STOP_WAIT_MS);
+  server.close(() => {
+    void waited.then(() => process.exit(0));
+  });
   server.closeAllConnections();
 }
 

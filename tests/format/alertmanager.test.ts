@@ -53,8 +53,8 @@ test("the label and the value of the options decide urgent", () => {
       alert({ labels: { severity: "critical" }, fingerprint: "other" }),
     ]),
   );
-  expect(result).not.toBe("error");
-  if (result === "error") {
+  expect(result).not.toHaveProperty("reason");
+  if ("reason" in result) {
     return;
   }
   expect(result.events.map((event) => event.urgent)).toEqual([true, false]);
@@ -71,8 +71,14 @@ test("a call that is not in the format gives an error", () => {
     { version: "4", alerts: {} },
   ];
   for (const body of bodies) {
-    expect(format.read(body)).toBe("error");
+    const result = format.read(body);
+    expect(result).toEqual({ reason: expect.stringMatching(/\S/) });
+    expect(result).not.toHaveProperty("events");
   }
+  // The reason holds no value of the body.
+  const secret = "secret-value-123";
+  expect(JSON.stringify(format.read({ version: secret, alerts: [] }))).not.toContain(secret);
+  expect(JSON.stringify(format.read({ version: "4", alerts: secret }))).not.toContain(secret);
 });
 
 // check 4
@@ -94,8 +100,8 @@ test("a faulty alert does not stop the other alerts", () => {
   ];
   for (const faulty of faultyItems) {
     const result = format.read(call([alert(), faulty]));
-    expect(result).not.toBe("error");
-    if (result === "error") {
+    expect(result).not.toHaveProperty("reason");
+    if ("reason" in result) {
       continue;
     }
     expect(result.events).toEqual([

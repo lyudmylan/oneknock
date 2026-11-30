@@ -15,7 +15,12 @@ export interface FormatResult {
   faulty: FaultyItem[];
 }
 
-/** A format reads a body after the JSON parse. For a call that is not in the format it gives the text `error`. */
+/** What a format gives for a call that is not in its format: the reason, as text that holds no value of the body. */
+export interface NotInFormat {
+  reason: string;
+}
+
+/** A format reads a body after the JSON parse. For a call that is not in the format it gives the reason. */
 export interface EventFormat {
-  read(body: unknown): FormatResult | "error";
+  read(body: unknown): FormatResult | NotInFormat;
 }

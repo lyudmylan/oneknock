@@ -47,8 +47,14 @@ function readAlert(item: unknown, options: AlertmanagerOptions): Event | string 
 export function alertmanagerFormat(options: AlertmanagerOptions): EventFormat {
   return {
     read(body) {
-      if (!isObject(body) || body["version"] !== "4" || !Array.isArray(body["alerts"])) {
-        return "error";
+      if (!isObject(body)) {
+        return { reason: "the body is no object" };
+      }
+      if (body["version"] !== "4") {
+        return { reason: 'the value version must be "4"' };
+      }
+      if (!Array.isArray(body["alerts"])) {
+        return { reason: "the value alerts must be a list" };
       }
       const events: Event[] = [];
       const faulty: FaultyItem[] = [];

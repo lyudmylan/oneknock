@@ -1,7 +1,7 @@
 // The checks of the time limits, each interval.
 import { expect, test } from "vitest";
 
-import { startTimeLimitChecks } from "../src/time-limit-checks.ts";
+import { startTimeLimitChecks, waitForChecks } from "../src/time-limit-checks.ts";
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -99,4 +99,77 @@ test("the checks end at the stop", async () => {
   const after = calls;
   await pause(100);
   expect(calls).toBe(after);
+});
+
+// intents/work-item-63.md, check 1
+test("the end of the checks waits for the check that runs", async () => {
+  let release: () => void = () => {};
+  let started = 0;
+  const stop = startTimeLimitChecks(
+    10,
+    async () => {
+      started += 1;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { sent: [], failed: [] };
+    },
+    () => {},
+  );
+  await pause(60);
+  expect(started).toBe(1);
+  let settled = false;
+  const waiting = stop().then(() => {
+    settled = true;
+  });
+  await pause(30);
+  expect(settled).toBe(false);
+  release();
+  await waiting;
+  expect(settled).toBe(true);
+  await pause(60);
+  expect(started).toBe(1);
+
+  const idle = startTimeLimitChecks(1000, async () => ({ sent: [], failed: [] }), () => {});
+  await idle();
+
+  let calls = 0;
+  const throwing = startTimeLimitChecks(
+    10,
+    async () => {
+      calls += 1;
+      await pause(40);
+      throw new Error("the store broke");
+    },
+    () => {},
+  );
+  await pause(30);
+  await throwing();
+  expect(calls).toBe(1);
+});
+
+// intents/work-item-63.md, check 2
+test("the stop waits for the check that runs, up to a limit", async () => {
+  let release: () => void = () => {};
+  const done = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let settled = false;
+  const waiting = waitForChecks(done, 2000).then(() => {
+    settled = true;
+  });
+  await pause(50);
+  expect(settled).toBe(false);
+  release();
+  await waiting;
+  expect(settled).toBe(true);
+});
+
+// intents/work-item-63.md, check 2
+test("the stop does not wait for a check that never ends", async () => {
+  const started = Date.now();
+  await waitForChecks(new Promise<void>(() => {}), 50);
+  const elapsed = Date.now() - started;
+  expect(elapsed).toBeGreaterThanOrEqual(40);
+  expect(elapsed).toBeLessThan(1000);
 });

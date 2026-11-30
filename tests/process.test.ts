@@ -11,6 +11,8 @@ import { readMessages } from "../src/channel/recording.ts";
 const root = join(import.meta.dirname, "..");
 // A token for the tests only: it belongs to no process but the one of the test.
 const TOKEN = "test-token-000001";
+// A process that starts by a fault must not make a test wait without end.
+const SPAWN_TIMEOUT_MS = 20000;
 
 async function run(signal: "SIGTERM" | "SIGINT"): Promise<void> {
   const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
@@ -69,7 +71,12 @@ test("oneknock starts, takes an event, and stops", async () => {
 test("oneknock does not start without the path of its record file", () => {
   const env: Record<string, string | undefined> = { ...process.env, ONEKNOCK_TOKENS: TOKEN };
   delete env["ONEKNOCK_RECORD_FILE"];
-  const result = spawnSync("node", ["src/main.ts"], { cwd: root, env, encoding: "utf8" });
+  const result = spawnSync("node", ["src/main.ts"], {
+    cwd: root,
+    env,
+    encoding: "utf8",
+    timeout: SPAWN_TIMEOUT_MS,
+  });
   expect(result.status).toBe(1);
   expect(result.stdout + result.stderr).toContain("ONEKNOCK_RECORD_FILE");
 });
@@ -78,13 +85,19 @@ test("oneknock does not start without the path of its record file", () => {
 test("oneknock does not start without a token", () => {
   const env: Record<string, string | undefined> = { ...process.env, ONEKNOCK_RECORD_FILE: "messages.jsonl" };
   delete env["ONEKNOCK_TOKENS"];
-  const result = spawnSync("node", ["src/main.ts"], { cwd: root, env, encoding: "utf8" });
+  const result = spawnSync("node", ["src/main.ts"], {
+    cwd: root,
+    env,
+    encoding: "utf8",
+    timeout: SPAWN_TIMEOUT_MS,
+  });
   expect(result.status).toBe(1);
   expect(result.stdout + result.stderr).toContain("ONEKNOCK_TOKENS");
   const short = spawnSync("node", ["src/main.ts"], {
     cwd: root,
     env: { ...env, ONEKNOCK_TOKENS: "tiny-secret" },
     encoding: "utf8",
+    timeout: SPAWN_TIMEOUT_MS,
   });
   expect(short.status).toBe(1);
   expect(short.stdout + short.stderr).toContain("ONEKNOCK_TOKENS");

@@ -149,18 +149,19 @@ test("a call in a format gets one judgement for each event", async () => {
   expect(channel.messages[0]?.startTime).toBe("2026-11-20T08:00:01Z");
 });
 
-test("a call that the format refuses starts nothing", async () => {
+// intents/work-item-63.md, check 4
+test("a call that is not in the format of its address gets 400 with the reason", async () => {
   const channel = listChannel();
   const { url, store, lines } = await startWithFormats(channel);
   const response = await postTo(url, "/events/alertmanager", JSON.stringify({ version: "3", alerts: [] }));
   expect(response.status).toBe(400);
   const answer = (await response.json()) as { error: string };
-  expect(answer.error).not.toBe("");
+  expect(answer.error).toBe('the value version must be "4"');
   expect(channel.messages).toEqual([]);
   expect(await store.waitingSince(new Date("2100-01-01T00:00:00Z"))).toEqual([]);
   expect(lines).toHaveLength(1);
   expect(lines[0]).toContain("/events/alertmanager");
-  expect(lines[0]).toContain(answer.error);
+  expect(lines[0]).toBe(`/events/alertmanager: ${answer.error}`);
 });
 
 test("a failed knock in a call does not stop the other events", async () => {
@@ -634,6 +635,7 @@ test("a call with no valid token gets 401 and starts nothing", async () => {
   const headers: Array<Record<string, string>> = [
     {},
     { authorization: "Basic dGVzdDp0ZXN0" },
+    { authorization: `Basic ${TOKEN}` },
     { authorization: "Bearer" },
     { authorization: "Bearer " },
     { authorization: "Bearer test-token-999999" },
