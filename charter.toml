@@ -13,7 +13,7 @@ version = "v2"
 
 # The version of Charter that this repo uses. The workflows fetch Charter at the tag charter--v<version>.
 [charter]
-version = "0.3.33"
+version = "0.3.38"
 
 [tools]
 issue_tracker = "github-issues"

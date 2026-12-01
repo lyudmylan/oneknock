@@ -89,15 +89,20 @@ jobs:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           PR_SHA: ${{ steps.pr.outputs.sha }}
           CONTRACT_RESULT: ${{ steps.contract.outputs.result }}
-        run: >
-          python3 "$CHARTER_SCRIPTS/charter_facts_github.py" collect --repo "$GITHUB_REPOSITORY"
-          --pr "$PR_NUMBER" --sha "$PR_SHA"
-          --check "contract=$CONTRACT_RESULT"
-          --check-run tests
-          --check-run product
-          --review-workflow review-intents.yml
-          --code-review-workflow review-code.yml
-          --out facts.json
+        run: |
+          # The message of a collector that could not run stays in a file, for the text of the check.
+          set +e
+          python3 "$CHARTER_SCRIPTS/charter_facts_github.py" collect --repo "$GITHUB_REPOSITORY" \
+            --pr "$PR_NUMBER" --sha "$PR_SHA" \
+            --check "contract=$CONTRACT_RESULT" \
+            --check-run tests \
+            --check-run product \
+            --review-workflow review-intents.yml \
+            --code-review-workflow review-code.yml \
+            --out facts.json | tee collect.txt
+          CODE=${PIPESTATUS[0]}
+          if [ "$CODE" = "0" ]; then rm -f collect.txt; fi
+          exit "$CODE"
 
       - name: Verdict
         id: verdict
@@ -130,9 +135,13 @@ jobs:
         run: |
           # The shell runs with -e: a read of a missing verdict.txt must not end the step before the fallback.
           CONCLUSION=$([ "$VERDICT_CODE" = "0" ] && echo success || echo failure)
-          TITLE=$(head -n 1 verdict.txt 2>/dev/null || true)
+          # With no verdict, the check holds the message of the collector, when the collector left one.
+          TEXT=verdict.txt
+          [ -s verdict.txt ] || TEXT=collect.txt
+          # The first line, at most 200 characters: python3 counts characters, and cut counts bytes.
+          TITLE=$(python3 -c 'import sys; print(open(sys.argv[1], encoding="utf-8", errors="replace").readline().rstrip("\n")[:200])' "$TEXT" 2>/dev/null || true)
           [ -n "$TITLE" ] || TITLE="the verdict could not run"
-          SUMMARY=$(cat verdict.txt 2>/dev/null || true)
+          SUMMARY=$(cat "$TEXT" 2>/dev/null || true)
           [ -n "$SUMMARY" ] || SUMMARY="the verdict could not run; see the log of the job"
           gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" \
             -f name=verdict -f head_sha="$PR_SHA" -f status=completed -f conclusion="$CONCLUSION" \

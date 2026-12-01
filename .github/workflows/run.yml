@@ -11,8 +11,9 @@
 # commit to that branch.
 # A planned run: an issue that names no intent. A first agent, the planner, writes the intent to one file of
 # the folder of the run; a script puts it at its path and puts the folder back; then a second agent, the
-# developer, builds to it. In an answer on a planned work item the planner answers the reviewer of intents
-# first, when its newest report is at the threshold or above.
+# developer, builds to it. When the intent of a first run has a fault of form, the planner works one more
+# time, with the fault in its brief, before the developer works. In an answer on a planned work item the
+# planner answers the reviewer of intents first, when its newest report is at the threshold or above.
 # The answer on the small points: when the loops closed below the threshold, one more answer decides each
 # small point that the newest reports hold, one time for each change request. The agent corrects the point,
 # drops it with a reason, or moves it; the planner does not work in it. After the push and before the
@@ -75,16 +76,23 @@ jobs:
           echo "CHARTER_SCRIPTS=$RUNNER_TEMP/charter/charter/scripts" >> "$GITHUB_ENV"
 
       # The contract of the main branch is copied out before the agent starts: the gate reads the copy.
+      # A run that cannot publish its result stops here, before an agent works. The step gets the answer to
+      # the question whether the secret CHARTER_RUN_TOKEN has a value, and not the value.
       - name: Read the issue and decide whether it is ready
         id: ready
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_TOKEN_SET: ${{ secrets.CHARTER_RUN_TOKEN != '' }}
           ISSUE: ${{ needs.decide.outputs.issue || inputs.issue || github.event.issue.number }}
           CHANGE_REQUEST: ${{ needs.decide.outputs.number }}
           ANSWER_COMMIT: ${{ needs.decide.outputs.commit }}
         run: |
           RUN="$RUNNER_TEMP/run"
           mkdir -p "$RUN"
+          if [ "${RUN_TOKEN_SET:-}" != "true" ]; then
+            echo "the secret CHARTER_RUN_TOKEN has no value, so no agent starts and nothing is published" | tee "$RUN/reason"
+            exit 1
+          fi
           cp charter.toml "$RUN/charter.toml"
           gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json number,title,body,state > "$RUN/issue.json"
           if ! python3 "$CHARTER_SCRIPTS/charter_run.py" ready --issue "$RUN/issue.json" --root . > "$RUN/ready.txt"; then
@@ -189,7 +197,7 @@ jobs:
               --reports "$RUN/comments.json" --threshold "$THRESHOLD" --out "$RUN/planner-brief.md" "${KIND[@]}" > "$RUN/planner.txt"
           else
             python3 "$CHARTER_SCRIPTS/charter_run.py" brief --role planner --issue "$RUN/issue.json" --intent "$INTENT" \
-              --out "$RUN/planner-brief.md" > "$RUN/planner.txt"
+              --root . --settings "$RUN/settings.json" --out "$RUN/planner-brief.md" > "$RUN/planner.txt"
           fi
           cat "$RUN/planner.txt"
           cat "$RUN/planner.txt" >> "$GITHUB_OUTPUT"
@@ -208,20 +216,53 @@ jobs:
           SETTINGS=$(cat "$RUN/settings.json")
           claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-brief.md" > "$RUN/planner.json"
 
+      # A first run: a script reads the form of the intent before the developer works. With a fault of form,
+      # the folder goes back to its state before the planner, the file of the planner comes back, and the
+      # planner works one more time, with the fault in its brief. The fault is a sentence of the script.
+      - name: Read the form of the intent of the planner
+        id: form
+        if: steps.planner_brief.outputs.planner == 'true' && needs.decide.outputs.start != 'true'
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          if ! python3 "$CHARTER_SCRIPTS/charter_run.py" form --root . --git-dir "$RUN/git" --brief "$RUN/planner-brief.md" \
+            --out "$RUN/planner-again-brief.md" --agent "$RUN/planner.json" > "$RUN/form.txt"; then
+            cp "$RUN/form.txt" "$RUN/reason"
+            cat "$RUN/form.txt"
+            exit 1
+          fi
+          cat "$RUN/form.txt"
+          cat "$RUN/form.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Run the planner again
+        id: planner_again
+        if: steps.form.outputs.again == 'true'
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          SETTINGS=$(cat "$RUN/settings.json")
+          claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-again-brief.md" > "$RUN/planner-again.json"
+
       # A copy of the copy of .git replaces the .git of the folder, and the folder goes back to its state before
       # the planner. Then the script puts the intent at its path. The copy of .git stays for the step `result`.
+      # After a second try, the result of the planner is the result of that try.
       - name: Take the intent of the planner
         id: planned
         if: steps.planner_brief.outputs.planner == 'true'
         env:
           INTENT: ${{ steps.ready.outputs.intent }}
           ANSWER: ${{ needs.decide.outputs.start }}
+          AGAIN: ${{ steps.form.outputs.again }}
         run: |
           RUN="$RUNNER_TEMP/run"
           ANSWERS=()
           if [ "${ANSWER:-}" = "true" ]; then ANSWERS=(--answers-out "$RUN/planner-answers.md"); fi
+          RESULT=(--agent "$RUN/planner.json")
+          if [ "${AGAIN:-}" = "true" ]; then RESULT=(--agent "$RUN/planner-again.json" --second); fi
           if ! python3 "$CHARTER_SCRIPTS/charter_run.py" planned --root . --git-dir "$RUN/git" --intent "$INTENT" \
-            --out "$RUN/planned" --agent "$RUN/planner.json" "${ANSWERS[@]}" > "$RUN/planned.txt"; then
+            --out "$RUN/planned" "${RESULT[@]}" "${ANSWERS[@]}" > "$RUN/planned.txt"; then
             cp "$RUN/planned.txt" "$RUN/reason"
             cat "$RUN/planned.txt"
             exit 1
@@ -341,7 +382,7 @@ jobs:
           gh auth setup-git
           git -c core.hooksPath=/dev/null push --quiet origin "HEAD:refs/heads/$BRANCH"
           if COMMIT=$(git -c core.hooksPath=/dev/null rev-parse HEAD) \
-            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --commit "$COMMIT" > "$RUN/block.md"; then
+            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --commit "$COMMIT" > "$RUN/block.md"; then
             echo >> "$RUN/body.md"
             cat "$RUN/block.md" >> "$RUN/body.md"
           else
@@ -380,7 +421,7 @@ jobs:
           gh auth setup-git
           git -c core.hooksPath=/dev/null push --quiet origin "HEAD:refs/heads/$BRANCH"
           if COMMIT=$(git -c core.hooksPath=/dev/null rev-parse HEAD) \
-            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --commit "$COMMIT" > "$RUN/block.md"; then
+            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --commit "$COMMIT" > "$RUN/block.md"; then
             echo >> "$RUN/body.md"
             cat "$RUN/block.md" >> "$RUN/body.md"
           else
@@ -441,7 +482,7 @@ jobs:
             if [ -n "$URL" ]; then STATE=answered; fi
           fi
           if ! python3 "$CHARTER_SCRIPTS/charter_run.py" outcome --state "$STATE" --reason="$REASON" \
-            --agent "$RUN/agent.json" --agent "$RUN/planner.json" --url="$URL" "${ANSWERED[@]}" > "$RUN/comment.md"; then
+            --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --url="$URL" "${ANSWERED[@]}" > "$RUN/comment.md"; then
             echo "<!-- charter-run -->" > "$RUN/comment.md"
             echo "Outcome: $STATE" >> "$RUN/comment.md"
             if [ "${ANSWER:-}" = "true" ]; then echo "Answered commit: $ANSWER_COMMIT" >> "$RUN/comment.md"; fi
