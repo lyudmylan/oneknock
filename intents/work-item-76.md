@@ -59,6 +59,10 @@ Each check proves one sentence of the goal or of the scope.
 6. The knocks from a result for an event with steps still hold the steps.
    test: `tests/core/result.test.ts::a knock from an inconclusive result holds the steps`
 7. The product test passes with the scenarios of the folder, and the existing process test still passes.
+   The scenarios `product-test/scenarios/11-result-ends-the-wait.json` and
+   `product-test/scenarios/12-inconclusive-result-knock.json` show a knock from a result with no `steps`
+   for an event with no step (they expected `steps: []` before); the scenario `06-time-limit-knock.json`
+   stays valid.
    command: `node product-test/run.ts`
    test: `tests/process.test.ts::oneknock starts, takes an event, and stops`
 

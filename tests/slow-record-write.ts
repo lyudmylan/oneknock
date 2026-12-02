@@ -4,5 +4,9 @@
 import fsPromises from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 
-fsPromises.appendFile = () => new Promise<void>(() => {});
+// The line on the error output tells the test that a write began, so the test needs no fixed wait.
+fsPromises.appendFile = () => {
+  process.stderr.write("slow-record-write: blocked\n");
+  return new Promise<void>(() => {});
+};
 syncBuiltinESMExports();

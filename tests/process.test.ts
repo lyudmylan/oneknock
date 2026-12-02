@@ -134,6 +134,17 @@ test("the stop waits for a check that still runs and ends at the limit", async (
       child.on("error", reject);
       child.on("exit", () => reject(new Error(`the process ended early: ${output}`)));
     });
+    // The preload writes a line when the write of the knock begins and never ends.
+    const blocked = new Promise<void>((resolve, reject) => {
+      let errors = "";
+      child.stderr.on("data", (chunk: Buffer) => {
+        errors += chunk.toString();
+        if (errors.includes("slow-record-write: blocked")) {
+          resolve();
+        }
+      });
+      child.on("exit", () => reject(new Error("the process ended before the write began")));
+    });
     const response = await fetch(`${address}/events`, {
       method: "POST",
       headers: { authorization: `Bearer ${TOKEN}` },
@@ -145,8 +156,7 @@ test("the stop waits for a check that still runs and ends at the limit", async (
       }),
     });
     expect(response.status).toBe(200);
-    // The time limit is 1 second and a check runs each second: after 3.5 seconds a check is blocked.
-    await new Promise((resolve) => setTimeout(resolve, 3500));
+    await blocked;
     const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
     const started = Date.now();
     child.kill("SIGTERM");
