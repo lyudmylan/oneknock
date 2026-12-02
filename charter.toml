@@ -37,14 +37,15 @@ approvals = 1
 [tiers.low]
 paths = ["**"]
 review = "light"
-approver = "engineer"
+approver = "agent"
 approvals = 1
 
 # The review loop: a finding at this severity or above keeps the loop open. The limits come from the source.
 [review]
 threshold = "medium"
-# The reviewer of the code is in its shadow period: its open findings block nothing yet.
-code_blocks = false
+# The reviewer of the code is past its shadow period: its open finding at the threshold or above blocks a
+# change request.
+code_blocks = true
 
 # The run of an agent: after the reports of the reviewers, the workflow `run` starts the agent that answers
 # their findings. With the value person, a person starts each answer.
