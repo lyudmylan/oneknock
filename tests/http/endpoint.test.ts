@@ -392,7 +392,6 @@ test("a result gets its judgement through the endpoint", async () => {
       startTime: "2026-11-20T08:00:00Z",
       rule: "the result is marked as inconclusive",
       text: "the text of the result",
-      steps: [],
     },
   ]);
 });

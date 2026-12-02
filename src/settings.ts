@@ -5,6 +5,8 @@ export interface Settings {
   port: number;
   host: string;
   timeLimitSeconds: number;
+  /** The limit of the wait for a running check at the stop, in milliseconds. */
+  stopWaitMs: number;
   /** The tokens that oneknock knows. Each one belongs to the first team. */
   tokens: string[];
 }
@@ -35,6 +37,14 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
       );
     }
   }
+  const waitText = env["ONEKNOCK_STOP_WAIT_MS"];
+  let stopWaitMs = 5000;
+  if (waitText !== undefined && waitText !== "") {
+    stopWaitMs = /^[0-9]+$/.test(waitText) ? Number(waitText) : Number.NaN;
+    if (!Number.isSafeInteger(stopWaitMs)) {
+      throw new Error(`ONEKNOCK_STOP_WAIT_MS is not a whole number of milliseconds: ${waitText}`);
+    }
+  }
   const host = env["ONEKNOCK_HOST"];
   const tokens = readTokens(env["ONEKNOCK_TOKENS"]);
   return {
@@ -42,6 +52,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     port,
     host: host === undefined || host === "" ? "127.0.0.1" : host,
     timeLimitSeconds,
+    stopWaitMs,
     tokens,
   };
 }

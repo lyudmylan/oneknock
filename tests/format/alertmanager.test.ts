@@ -81,6 +81,13 @@ test("a call that is not in the format gives an error", () => {
   expect(JSON.stringify(format.read({ version: "4", alerts: secret }))).not.toContain(secret);
 });
 
+// intents/work-item-76.md, check 3
+test("a call whose alerts is no list gets the reason that names the value", () => {
+  for (const alerts of [{}, "text", 5, null]) {
+    expect(format.read(call(alerts))).toEqual({ reason: "the value alerts must be a list" });
+  }
+});
+
 // check 4
 test("a faulty alert does not stop the other alerts", () => {
   const faultyItems: unknown[] = [

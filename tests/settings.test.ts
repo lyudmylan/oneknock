@@ -14,6 +14,7 @@ test("the settings have their defaults", () => {
     port: 8080,
     host: "127.0.0.1",
     timeLimitSeconds: 600,
+    stopWaitMs: 5000,
     tokens: [TOKEN],
   });
 });
@@ -77,4 +78,16 @@ test("the settings refuse a missing or a wrong token", () => {
   // 15 characters is too short, 16 is enough.
   expect(() => readSettings({ ...base, ONEKNOCK_TOKENS: "a".repeat(15) })).toThrow("ONEKNOCK_TOKENS");
   expect(readSettings({ ...base, ONEKNOCK_TOKENS: "a".repeat(16) }).tokens).toEqual(["a".repeat(16)]);
+});
+
+// intents/work-item-76.md, check 2
+test("the limit of the stop wait has a default and refuses a wrong value", () => {
+  const read = (value?: string) => readSettings({ ...base, ONEKNOCK_STOP_WAIT_MS: value }).stopWaitMs;
+  expect(read()).toBe(5000);
+  expect(read("")).toBe(5000);
+  expect(read("0")).toBe(0);
+  expect(read("1500")).toBe(1500);
+  for (const text of ["1.5", "-5", "abc", " ", "1e3", "99999999999999999999"]) {
+    expect(() => read(text)).toThrow("ONEKNOCK_STOP_WAIT_MS");
+  }
 });

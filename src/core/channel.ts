@@ -14,7 +14,7 @@ export interface Message {
   rule: string;
   /** The text of the result, for a message that comes from a result. */
   text?: string;
-  /** The steps of the event in the order of their arrival; only a knock that comes from a result has them. */
+  /** The steps of the event in the order of their arrival; only a knock whose event has a step holds them, from a result or at the time limit. */
   steps?: StepRecord[];
 }
 
