@@ -118,10 +118,9 @@ jobs:
             --allowedTools "Read(./**),Read(/${{ runner.temp }}/charter/**),Read(/${{ runner.temp }}/review/**),Glob(./**),Grep(./**),Bash(git diff:*),Bash(git log:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*)"
             --disallowedTools "Read(//proc/**),Read(./.git/**),Bash(git diff*--ou*),Bash(git log*--ou*),Bash(git diff*--no-i*)"
       # The report is the final answer of the reviewer. This step posts it, so the reviewer needs no command
-      # that writes to the code host. It takes the text from the last marker line that a line `Commit:` follows
-      # directly, so that a marker in a sentence before the report is left out; with no such line, from the first
-      # line with a marker on. A sentence before the last marker of the line is left out. With no marker it posts nothing, and the
-      # next step fails the run.
+      # that writes to the code host. With a marker line that a line `Commit:` follows directly, the text starts at
+      # the last such line. With no such line, it starts at the first line with a marker. In each case it starts
+      # at the last marker of that line. With no marker it posts nothing, and the next step fails the run.
       - name: Post the report of the reviewer
         if: always()
         env:

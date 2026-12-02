@@ -57,7 +57,7 @@ jobs:
   run:
     name: run
     needs: decide
-    if: vars.CHARTER_RUNS != 'off' && !cancelled() && (needs.decide.outputs.start == 'true' || (github.event_name == 'workflow_dispatch' && inputs.change_request == '') || (github.event_name == 'issues' && github.event.label.name == 'charter-run'))
+    if: vars.CHARTER_RUNS != 'off' && !cancelled() && (needs.decide.outputs.start == 'true' || (github.event_name == 'workflow_dispatch' && inputs.change_request == '' && inputs.issue != '') || (github.event_name == 'issues' && github.event.label.name == 'charter-run'))
     # The image has a fixed name. On Ubuntu 26.04 the sandbox of Claude Code starts no command; on this
     # image, with the profile below, it does.
     runs-on: ubuntu-24.04
@@ -214,7 +214,10 @@ jobs:
         run: |
           RUN="$RUNNER_TEMP/run"
           SETTINGS=$(cat "$RUN/settings.json")
-          claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-brief.md" > "$RUN/planner.json"
+          # The agent gets no file of the commands of the runner. A command of the contract that writes the summary
+          # of a step when the runner names its file would fail in the sandbox: the file is outside this folder.
+          env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE \
+            claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-brief.md" > "$RUN/planner.json"
 
       # A first run: a script reads the form of the intent before the developer works. With a fault of form,
       # the folder goes back to its state before the planner, the file of the planner comes back, and the
@@ -243,7 +246,10 @@ jobs:
         run: |
           RUN="$RUNNER_TEMP/run"
           SETTINGS=$(cat "$RUN/settings.json")
-          claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-again-brief.md" > "$RUN/planner-again.json"
+          # The agent gets no file of the commands of the runner. A command of the contract that writes the summary
+          # of a step when the runner names its file would fail in the sandbox: the file is outside this folder.
+          env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE \
+            claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-again-brief.md" > "$RUN/planner-again.json"
 
       # A copy of the copy of .git replaces the .git of the folder, and the folder goes back to its state before
       # the planner. Then the script puts the intent at its path. The copy of .git stays for the step `result`.
@@ -302,7 +308,10 @@ jobs:
         run: |
           RUN="$RUNNER_TEMP/run"
           SETTINGS=$(cat "$RUN/settings.json")
-          claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/brief.md" > "$RUN/agent.json"
+          # The agent gets no file of the commands of the runner. A command of the contract that writes the summary
+          # of a step when the runner names its file would fail in the sandbox: the file is outside this folder.
+          env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE \
+            claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/brief.md" > "$RUN/agent.json"
 
       # In a planned run the commit holds the planned intent, also when a file of the developer tells git to
       # ignore it. In an answer of the planner, its answer lines come before the lines of the developer.
@@ -381,6 +390,8 @@ jobs:
           python3 "$CHARTER_SCRIPTS/charter_run.py" text --number "$ISSUE" --request "$RUN/out/agent/change-request.md" "${DONE[@]}" > "$RUN/body.md"
           gh auth setup-git
           git -c core.hooksPath=/dev/null push --quiet origin "HEAD:refs/heads/$BRANCH"
+          # The commands `record` and `outcome` of this workflow name the file of the second try of the planner in
+          # each case. The script gives nothing for a file that is not there, so a run with no second try is no fault.
           if COMMIT=$(git -c core.hooksPath=/dev/null rev-parse HEAD) \
             && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --commit "$COMMIT" > "$RUN/block.md"; then
             echo >> "$RUN/body.md"
@@ -567,3 +578,18 @@ jobs:
           if [ "$BY" = person ] && ! grep -qx "start=true" "$RUNNER_TEMP/answer.txt"; then
             exit 1
           fi
+
+  # A start by hand with no number builds nothing and answers nothing: the two jobs above do not start. This
+  # job ends as failed and says so, in its log and in the summary of the run, so that the person who started
+  # it sees the reason. It reads no secret and holds no permission.
+  no_number:
+    name: no number
+    if: vars.CHARTER_RUNS != 'off' && github.event_name == 'workflow_dispatch' && inputs.issue == '' && inputs.change_request == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Say that the start names no number
+        run: |
+          echo "the start by hand names no issue and no change request, so no run starts: start the workflow again with the number of an issue, or with the number of the change request of a run" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1

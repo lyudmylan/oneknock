@@ -45,9 +45,13 @@ jobs:
           echo "depth=$(echo "$TIER" | tail -n 1)" >> "$GITHUB_OUTPUT"
           # The limit of the turns follows the size of the change: 40, and 2 more for each changed file outside
           # intents/ and plans/, at most 120. The count comes from git. A version of Charter without the command gives 40.
+          # Each probe of a command of Charter in this workflow lets the error of the script into the log and prints
+          # one line when the command gives no answer: the log then shows a script that fails and an older Charter apart.
           TURNS=40
-          if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" turns --help >/dev/null 2>&1; then
+          if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" turns --help >/dev/null; then
             TURNS=$(python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" turns --changed "$RUNNER_TEMP/changed")
+          else
+            echo "the command turns of Charter gave no answer, its error is above: the limit of the turns is 40"
           fi
           echo "turns=$TURNS" >> "$GITHUB_OUTPUT"
       # The diff of each changed file outside intents/ and plans/ is a file of its own, with a list of them, so that
@@ -57,8 +61,10 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" diffs --help >/dev/null 2>&1; then
+          if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" diffs --help >/dev/null; then
             python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" diffs --base "origin/$BASE_REF" --out "$RUNNER_TEMP/review/diff"
+          else
+            echo "the command diffs of Charter gave no answer, its error is above: no diff files, and the reviewer reads the change with git"
           fi
       # The reviewer has no command of the code host that reads comments: this step gives it the earlier reports.
       # A report is a comment of the workflow: a comment of another author that starts with the marker is left out.
@@ -142,17 +148,23 @@ jobs:
           fi
           SECOND=false
           # The command reads a copy, so that the first report stays as the reviewer wrote it.
-          if [ -s "$RUNNER_TEMP/review/first-report.md" ] \
-            && python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --help 2>/dev/null | grep -q -- "--not-read"; then
-            cp "$RUNNER_TEMP/review/first-report.md" "$RUNNER_TEMP/review/first-copy.md"
-            if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --report "$RUNNER_TEMP/review/first-copy.md" \
-              --changed "$RUNNER_TEMP/changed" --not-read "$RUNNER_TEMP/review/not-read.txt"; then
-              if [ -s "$RUNNER_TEMP/review/not-read.txt" ]; then
-                SECOND=true
+          if [ -s "$RUNNER_TEMP/review/first-report.md" ]; then
+            if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --help | grep -- "--not-read" >/dev/null; then
+              cp "$RUNNER_TEMP/review/first-report.md" "$RUNNER_TEMP/review/first-copy.md"
+              if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --report "$RUNNER_TEMP/review/first-copy.md" \
+                --changed "$RUNNER_TEMP/changed" --not-read "$RUNNER_TEMP/review/not-read.txt"; then
+                if [ -s "$RUNNER_TEMP/review/not-read.txt" ]; then
+                  SECOND=true
+                fi
               fi
+            else
+              echo "the command code of Charter gave no answer, or it has no option --not-read: no second read"
             fi
           fi
           if [ "$SECOND" = true ]; then
+            # The second reviewer reads this file, and its names come from the text of the first report. The command
+            # above took only the names that are changed files of the change request: no other text of the report
+            # reaches the file.
             : > "$RUNNER_TEMP/review/not-read.md"
             while IFS= read -r FILE; do
               DIFF=""
@@ -168,8 +180,11 @@ jobs:
               fi
             done < "$RUNNER_TEMP/review/not-read.txt"
             # The second read writes its record at the place of this one. The record of the first read moves away, so
-            # that a record at that place after the second read is the one of the second read.
+            # that a record at that place after the second read is the one of the second read. The last step then
+            # prints the denied commands of the second read, so this step prints the ones of the first read. No
+            # later step reads the record of the first read.
             mv "$EXECUTION_FILE" "$RUNNER_TEMP/review/first-record.json"
+            jq -r '[.] | flatten | .[] | select(.type? == "result") | (.permission_denials // [])[] | "denied: \(.tool_name) \(.tool_input | tojson)"' "$RUNNER_TEMP/review/first-record.json" || true
             echo "the first report names $(wc -l < "$RUNNER_TEMP/review/not-read.txt" | tr -d ' ') changed files as not read: a second read starts"
           else
             echo "no second read: the first report names no changed file as not read, or it is not complete"
@@ -205,10 +220,9 @@ jobs:
             --allowedTools "Read(./**),Read(/${{ runner.temp }}/charter/**),Read(/${{ runner.temp }}/review/**),Glob(./**),Grep(./**),Bash(git diff:*),Bash(git log:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*)"
             --disallowedTools "Read(//proc/**),Read(./.git/**),Bash(git diff*--ou*),Bash(git log*--ou*),Bash(git diff*--no-i*)"
       # The report is the final answer of the reviewer. This step posts it, so the reviewer needs no command
-      # that writes to the code host. It takes the text from the last marker line that a line `Commit:` follows
-      # directly, so that a marker in a sentence before the report is left out; with no such line, from the first
-      # line with a marker on. A sentence before the last marker of the line is left out. With no marker it posts nothing, and the
-      # next step fails the run.
+      # that writes to the code host. With a marker line that a line `Commit:` follows directly, the text starts at
+      # the last such line. With no such line, it starts at the first line with a marker. In each case it starts
+      # at the last marker of that line. With no marker it posts nothing, and the next step fails the run.
       # Code reads the line of the files that the reviewer did not read: a report with no such line is not
       # complete, and it is not posted. A version of Charter without the command posts the report as before.
       # The report of the round is the one of the second read when the second read left a final answer with the
@@ -245,9 +259,13 @@ jobs:
                   END { if (!s) s = f; if (!s) exit; k = 0; while ((i = index(substr(l[s], k + 1), m)) > 0) k += i; print substr(l[s], k); for (n = s + 1; n <= NR; n++) print l[n] }' \
               > "$RUNNER_TEMP/review/report.md"
           fi
-          if [ -s "$RUNNER_TEMP/review/report.md" ] && python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --help >/dev/null 2>&1; then
-            if ! python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --report "$RUNNER_TEMP/review/report.md" --changed "$RUNNER_TEMP/changed"; then
-              : > "$RUNNER_TEMP/review/report.md"
+          if [ -s "$RUNNER_TEMP/review/report.md" ]; then
+            if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --help >/dev/null; then
+              if ! python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" code --report "$RUNNER_TEMP/review/report.md" --changed "$RUNNER_TEMP/changed"; then
+                : > "$RUNNER_TEMP/review/report.md"
+              fi
+            else
+              echo "the command code of Charter gave no answer, its error is above: the report is posted with no check of its line of the files"
             fi
           fi
           if [ -s "$RUNNER_TEMP/review/report.md" ]; then
