@@ -305,5 +305,6 @@ test("only a knock from a result holds steps", async () => {
   await judgeTimeLimit(at(LIMIT), LIMIT, limit, limitStore);
   expect(limit.messages).toHaveLength(1);
   expect(limit.messages[0]?.rule).toBe(TIME_LIMIT_RULE);
-  expect(limit.messages[0]).not.toHaveProperty("steps");
+  // Since #83 a knock at the time limit holds the steps of its event too.
+  expect(limit.messages[0]?.steps).toEqual([{ call: "c", output: "o" }]);
 });

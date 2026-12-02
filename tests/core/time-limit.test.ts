@@ -172,3 +172,88 @@ test("a failed knock does not stop the knock of another event", async () => {
   expect(result.sent.map((message) => message.identity)).toEqual(["event-2"]);
   expect(messages.map((message) => message.identity)).toEqual(["event-2"]);
 });
+
+const START = "2026-11-20T08:00:00Z";
+
+// intents/work-item-83.md, check 1
+test("a knock at the time limit holds the steps of its event", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await store.addStep("event-1", START, { call: "read the log", output: "disk is full" });
+  await store.addStep("event-1", START, { call: "list files", output: "" });
+  await judgeTimeLimit(at(600), LIMIT, channel, store);
+  expect(channel.messages).toEqual([
+    {
+      level: "knock",
+      identity: "event-1",
+      startTime: START,
+      rule: TIME_LIMIT_RULE,
+      steps: [
+        { call: "read the log", output: "disk is full" },
+        { call: "list files", output: "" },
+      ],
+    },
+  ]);
+});
+
+// intents/work-item-83.md, check 2
+test("a knock at the time limit for an event with no step holds no steps", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await judgeTimeLimit(at(600), LIMIT, channel, store);
+  expect(channel.messages).toHaveLength(1);
+  expect("steps" in channel.messages[0]!).toBe(false);
+});
+
+// intents/work-item-83.md, check 3
+test("each knock at the time limit holds only the steps of its own event", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event({ identity: "event-1" }), [urgentGetsKnock], channel, store, T);
+  await judgeEvent(event({ identity: "event-2" }), [urgentGetsKnock], channel, store, at(1));
+  await store.addStep("event-1", START, { call: "read the log", output: "ok" });
+  await judgeTimeLimit(at(601), LIMIT, channel, store);
+  expect(channel.messages.map((message) => message.identity)).toEqual(["event-1", "event-2"]);
+  expect(channel.messages[0]?.steps).toEqual([{ call: "read the log", output: "ok" }]);
+  expect("steps" in channel.messages[1]!).toBe(false);
+});
+
+// intents/work-item-83.md, check 4
+test("a step after the knock at the time limit starts no message", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await judgeTimeLimit(at(600), LIMIT, channel, store);
+  expect(await store.addStep("event-1", START, { call: "late", output: "" })).toBe(true);
+  const later = await judgeTimeLimit(at(700), LIMIT, channel, store);
+  expect(later).toEqual({ sent: [], failed: [] });
+  expect(channel.messages).toHaveLength(1);
+  expect("steps" in channel.messages[0]!).toBe(false);
+});
+
+// intents/work-item-83.md, check 5
+test("a failed read of the steps is tried again at the next check", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await store.addStep("event-1", START, { call: "read the log", output: "ok" });
+  const read = store.steps.bind(store);
+  let fail = true;
+  store.steps = async (identity, startTime) => {
+    if (fail) {
+      fail = false;
+      throw new Error("the read failed");
+    }
+    return read(identity, startTime);
+  };
+  const first = await judgeTimeLimit(at(600), LIMIT, channel, store);
+  expect(first.sent).toEqual([]);
+  expect(first.failed).toHaveLength(1);
+  expect(first.failed[0]?.identity).toBe("event-1");
+  expect(channel.messages).toEqual([]);
+  const second = await judgeTimeLimit(at(601), LIMIT, channel, store);
+  expect(second.sent).toHaveLength(1);
+  expect(channel.messages[0]?.steps).toEqual([{ call: "read the log", output: "ok" }]);
+});
