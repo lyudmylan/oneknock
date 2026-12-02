@@ -13,6 +13,7 @@ Intent: `intents/work-item-83.md`, checks 1 to 8.
 ## Files
 
 - `src/core/time-limit.ts`
+- `tests/core/time-limit.test.ts`, `tests/core/result.test.ts` (the old assertion on a time-limit knock, and its test name)
 - `product-test/scenarios/18-time-limit-knock-holds-steps.json`
 - `docs/architecture.md`, `docs/product.md`
 

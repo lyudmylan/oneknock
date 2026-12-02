@@ -278,7 +278,7 @@ test("a failed read of the steps unmarks the result, so the next call sends the 
   expect(channel.messages[0]?.steps).toEqual(TWO);
 });
 
-test("only a knock from a result holds steps", async () => {
+test("a knock from a result and a knock at the time limit hold steps", async () => {
   const closed = listChannel();
   const closedStore = new MemoryEventStore();
   await judgeEvent(event({ state: "closed" }), [urgentGetsKnock], closed, closedStore, T);
