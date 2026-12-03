@@ -104,6 +104,16 @@ export class MemoryEventStore implements EventStore {
     return entry === undefined ? [] : entry.steps.map((step) => ({ ...step }));
   }
 
+  async openEvents(): Promise<WaitingEvent[]> {
+    const open: WaitingEvent[] = [];
+    for (const entry of this.entries.values()) {
+      if (entry.state === "open") {
+        open.push({ identity: entry.identity, startTime: entry.startTime });
+      }
+    }
+    return open;
+  }
+
   async waitingSince(time: Date): Promise<WaitingEvent[]> {
     const limit = time.getTime();
     const waiting: { event: WaitingEvent; at: number }[] = [];

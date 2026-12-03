@@ -111,3 +111,18 @@ test("the store keeps the steps of an event in order", async () => {
   expect(await store.steps("none", start)).toEqual([]);
   expect(await store.steps("unknown", start)).toEqual([]);
 });
+
+// intents/work-item-86.md, check 5
+test("the store gives the open events in the order of their storing", async () => {
+  const store = new MemoryEventStore();
+  await store.open("a", start, arrival);
+  await store.open("b", start, arrival);
+  await store.open("c", start, arrival);
+  await store.close("b", start);
+  await store.markKnocked("c", start);
+  await store.close("d", start);
+  expect(await store.openEvents()).toEqual([
+    { identity: "a", startTime: start },
+    { identity: "c", startTime: start },
+  ]);
+});
