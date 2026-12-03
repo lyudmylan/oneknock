@@ -271,3 +271,33 @@ test("a failed knock of a stop is judged again at the next stop", async () => {
   expect((await hook(s, stop("s1", "done"))).status).toBe(200);
   expect(s.messages.map((m) => m.level)).toEqual(["knock"]);
 });
+
+// intents/work-item-86.md, check 5 (a new prompt without an identity ends the old binding)
+test("a later prompt with no identity ends the binding of the session", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await hook(s, prompt("s1", "event-1"));
+  await hook(s, prompt("s1", "something else"));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", START)).toEqual([]);
+});
+
+// intents/work-item-86.md, check 5 (an identity inside a longer one does not match)
+test("a prompt that names event-10 does not match event-1", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await hook(s, prompt("s1", "look at event-10"));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", START)).toEqual([]);
+});
+
+// a stop with no text is dropped; a later stop with text is judged
+test("a stop with no text sends nothing and a later stop is judged", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await hook(s, prompt("s1", "event-1"));
+  await hook(s, stop("s1", ""));
+  expect(s.messages).toEqual([]);
+  await hook(s, stop("s1", "done"));
+  expect(s.messages.map((m) => m.text)).toEqual(["done"]);
+});

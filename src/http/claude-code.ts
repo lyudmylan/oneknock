@@ -34,6 +34,7 @@ export class ClaudeCodeHooks {
     const { store, channel, writeError } = context;
     try {
       if (hook.kind === "prompt") {
+        this.sessions.delete(hook.sessionId);
         const found = await this.find(hook.prompt, store);
         if (found === undefined) {
           writeError("/claude-code: the prompt holds no identity of an open event");
@@ -66,7 +67,7 @@ export class ClaudeCodeHooks {
   private async find(prompt: string, store: EventStore): Promise<Match | undefined> {
     let best: Match | undefined;
     for (const event of await store.openEvents()) {
-      if (event.identity === "" || !prompt.includes(event.identity)) {
+      if (event.identity === "" || !holdsWhole(prompt, event.identity)) {
         continue;
       }
       if (best === undefined || event.identity.length >= best.identity.length) {
@@ -75,4 +76,21 @@ export class ClaudeCodeHooks {
     }
     return best;
   }
+}
+
+const identifierCharacter = /[A-Za-z0-9_-]/;
+
+/** True when the text holds the identity with no identifier character on either side of it. */
+function holdsWhole(text: string, identity: string): boolean {
+  for (let at = text.indexOf(identity); at !== -1; at = text.indexOf(identity, at + 1)) {
+    const before = text[at - 1];
+    const after = text[at + identity.length];
+    if (
+      (before === undefined || !identifierCharacter.test(before)) &&
+      (after === undefined || !identifierCharacter.test(after))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
