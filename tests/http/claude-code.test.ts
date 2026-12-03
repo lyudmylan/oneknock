@@ -317,6 +317,25 @@ test("a prompt that names event-1é does not match event-1", async () => {
   expect(await s.store.steps("event-1", START)).toHaveLength(1);
 });
 
+// intents/work-item-90.md, check 1 (a letter outside the basic plane is one character)
+test("a prompt that names event-1 with an astral letter next to it does not match event-1", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await hook(s, prompt("s1", "look at event-1\u{1D4B3}"));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", START)).toEqual([]);
+});
+
+// one identity with two start times is one event: the last stored wins
+test("a prompt that names one identity with two start times still matches", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await s.store.open("event-1", "2026-11-21T08:00:00Z", new Date());
+  await hook(s, prompt("s1", "look at event-1"));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", "2026-11-21T08:00:00Z")).toHaveLength(1);
+});
+
 // intents/work-item-90.md, check 2
 test("a prompt that names xevent-1 does not match event-1", async () => {
   const s = await start();

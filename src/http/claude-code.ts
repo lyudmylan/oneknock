@@ -67,13 +67,15 @@ export class ClaudeCodeHooks {
 
   /** The open event whose identity the prompt holds; "many" when the prompt holds two or more. */
   private async find(prompt: string, store: EventStore): Promise<Match | "many" | undefined> {
-    const found: Match[] = [];
+    // One identity with two start times is one event named twice: the last stored wins.
+    const found = new Map<string, Match>();
     for (const event of await store.openEvents()) {
       if (event.identity !== "" && holdsWhole(prompt, event.identity)) {
-        found.push({ identity: event.identity, startTime: event.startTime });
+        found.set(event.identity, { identity: event.identity, startTime: event.startTime });
       }
     }
-    return found.length > 1 ? "many" : found[0];
+    if (found.size > 1) return "many";
+    return [...found.values()][0];
   }
 }
 
@@ -83,8 +85,10 @@ const identifierCharacter = /[\p{L}\p{N}_-]/u;
 /** True when the text holds the identity with no identifier character on either side of it. */
 function holdsWhole(text: string, identity: string): boolean {
   for (let at = text.indexOf(identity); at !== -1; at = text.indexOf(identity, at + 1)) {
-    const before = text[at - 1];
-    const after = text[at + identity.length];
+    // By code point: a letter outside the basic plane is one character, not two halves.
+    const before = Array.from(text.slice(0, at)).at(-1);
+    const end = at + identity.length;
+    const after = end < text.length ? String.fromCodePoint(text.codePointAt(end) ?? 0) : undefined;
     if (
       (before === undefined || !identifierCharacter.test(before)) &&
       (after === undefined || !identifierCharacter.test(after))
