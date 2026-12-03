@@ -78,7 +78,7 @@ export class ClaudeCodeHooks {
   }
 }
 
-const identifierCharacter = /[A-Za-z0-9_-]/;
+const identifierCharacter = /[\p{L}\p{N}_-]/u;
 
 /** True when the text holds the identity with no identifier character on either side of it. */
 function holdsWhole(text: string, identity: string): boolean {
