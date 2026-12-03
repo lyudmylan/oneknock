@@ -11,6 +11,7 @@ import { recordStep, type Step } from "../core/step.ts";
 import { judgeResult, type Result } from "../core/result.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
+import { ClaudeCodeHooks } from "./claude-code.ts";
 
 /** The largest body that the endpoint reads, in bytes. */
 export const MAX_BODY_BYTES = 1024 * 1024;
@@ -188,8 +189,9 @@ function tokenProblem(req: IncomingMessage, known: readonly Buffer[]): "no token
 /** Creates the server of the endpoint. The caller starts it with listen. */
 export function createEndpoint(options: EndpointOptions): Server {
   const known = options.tokens.map(digest);
+  const hooks = new ClaudeCodeHooks();
   return createServer((req, res) => {
-    handle(req, res, options, known).catch(() => {
+    handle(req, res, options, known, hooks).catch(() => {
       if (!res.headersSent) {
         answer(res, 500, { error: "the request failed" });
       } else {
@@ -204,6 +206,7 @@ async function handle(
   res: ServerResponse,
   options: EndpointOptions,
   known: readonly Buffer[],
+  hooks: ClaudeCodeHooks,
 ): Promise<void> {
   const path = (req.url ?? "").split("?")[0] as string;
   const problem = tokenProblem(req, known);
@@ -217,7 +220,8 @@ async function handle(
   let format: EventFormat | undefined;
   const isResults = path === "/results";
   const isSteps = path === "/steps";
-  if (path !== "/events" && !isResults && !isSteps) {
+  const isHook = path === "/claude-code";
+  if (path !== "/events" && !isResults && !isSteps && !isHook) {
     const name = path.startsWith("/events/") ? path.slice("/events/".length) : undefined;
     const formats = options.formats;
     if (name === undefined || formats === undefined || !Object.hasOwn(formats, name)) {
@@ -245,6 +249,21 @@ async function handle(
     body = JSON.parse(text);
   } catch {
     answer(res, 400, { error: "the body is not JSON" });
+    return;
+  }
+  if (isHook) {
+    const writeError = options.writeError ?? ((line: string) => console.error(line));
+    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, writeError });
+    if (outcome === "accepted") {
+      // Status 200 with no body: Claude Code reads a JSON object in such an answer as the output of the hook.
+      res.writeHead(200, { "content-length": 0 });
+      res.end();
+    } else if (outcome === "failed") {
+      answer(res, 500, { error: "the hook call failed" });
+    } else {
+      writeError(`${path}: ${outcome.bad}`);
+      answer(res, 400, { error: outcome.bad });
+    }
     return;
   }
   if (isSteps) {

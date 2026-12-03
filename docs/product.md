@@ -78,7 +78,9 @@ minutes. A second use case comes later.
 
 The repository holds the first code of the core, an HTTP endpoint for events, steps and results that reads the format of
 Alertmanager, a store of events in memory and a recording channel today, and oneknock starts as one
-process. Each call to the endpoint carries a token, and a call with no valid token gets 401 and starts
+process. An agent on Claude Code connects with configuration only: a team adds four HTTP hooks to the
+settings of Claude Code (see the README), and oneknock gets the steps and the result of each run at
+`POST /claude-code`. The agent does not change, and the answer of oneknock never changes its run. Each call to the endpoint carries a token, and a call with no valid token gets 401 and starts
 nothing. The tokens come from a setting of the process, all of them for the first team, and no token
 stands in the repository. [`architecture.md`](architecture.md) says how oneknock
 is built.

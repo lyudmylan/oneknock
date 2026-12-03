@@ -19,6 +19,26 @@ service with seeded defects, and the repository publishes both counts as they ar
 | [`AGENTS.md`](AGENTS.md)                       | The rules for work in this repo                              |
 | [`intents/`](intents/)                         | The intent of each work item: goal, scope, acceptance checks |
 
+## Connect an agent on Claude Code
+
+A team connects its agent on Claude Code with configuration only. Set the token of oneknock in the
+environment of Claude Code as `ONEKNOCK_TOKEN`, and add four HTTP hooks to the settings of Claude Code. The
+prompt of each run must hold the identity of an open event. The agent does not change.
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "http", "url": "http://localhost:8080/claude-code", "headers": { "Authorization": "Bearer $ONEKNOCK_TOKEN" }, "allowedEnvVars": ["ONEKNOCK_TOKEN"] }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "http", "url": "http://localhost:8080/claude-code", "headers": { "Authorization": "Bearer $ONEKNOCK_TOKEN" }, "allowedEnvVars": ["ONEKNOCK_TOKEN"] }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "http", "url": "http://localhost:8080/claude-code", "headers": { "Authorization": "Bearer $ONEKNOCK_TOKEN" }, "allowedEnvVars": ["ONEKNOCK_TOKEN"] }] }],
+    "Stop": [{ "hooks": [{ "type": "http", "url": "http://localhost:8080/claude-code", "headers": { "Authorization": "Bearer $ONEKNOCK_TOKEN" }, "allowedEnvVars": ["ONEKNOCK_TOKEN"] }] }]
+  }
+}
+```
+
+Replace the address with the address of your oneknock. oneknock answers each accepted call with the status
+200 and an empty body, so it never changes the run of the agent.
+
 ## How oneknock is built
 
 oneknock is built with [Charter](https://github.com/lyudmylan/charter).

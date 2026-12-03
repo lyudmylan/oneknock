@@ -1,0 +1,47 @@
+{
+  "name": "a run of an agent on Claude Code with no open event starts nothing",
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-2",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Summarize the notes of the team."
+      }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-2",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": "ls" },
+        "tool_response": "notes.md",
+        "tool_use_id": "tool-1"
+      }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-2",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "The notes are short."
+      }
+    }
+  ],
+  "messages": []
+}

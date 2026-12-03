@@ -1,0 +1,73 @@
+{
+  "name": "a run of an agent on Claude Code gives a knock with its result and its steps",
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-1",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Investigate the event event-1 and report what you find."
+      }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-1",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": "df -h" },
+        "tool_response": "disk is at 91 percent",
+        "tool_use_id": "tool-1"
+      }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-1",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUseFailure",
+        "tool_name": "Read",
+        "tool_input": { "file_path": "missing.log" },
+        "tool_use_id": "tool-2",
+        "error": "the file does not exist"
+      }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-1",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "The disk is almost full."
+      }
+    }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "event-1",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "no model judges the result yet",
+      "text": "The disk is almost full.",
+      "steps": [
+        { "call": "Bash {\"command\":\"df -h\"}", "output": "disk is at 91 percent" },
+        { "call": "Read {\"file_path\":\"missing.log\"}", "output": "the file does not exist" }
+      ]
+    }
+  ]
+}

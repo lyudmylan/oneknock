@@ -46,6 +46,8 @@ export interface EventStore {
   addStep(identity: string, startTime: string, step: StepRecord): Promise<boolean>;
   /** The steps of the event in the order of their arrival, or an empty list. */
   steps(identity: string, startTime: string): Promise<StepRecord[]>;
+  /** The events with the state open, with or without a knock or a result, in the order of their storing. */
+  openEvents(): Promise<WaitingEvent[]>;
   /** The events that wait and that arrived at the given time or before it, in the order of their arrival. */
   waitingSince(time: Date): Promise<WaitingEvent[]>;
 }
