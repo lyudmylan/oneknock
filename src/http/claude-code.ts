@@ -36,7 +36,9 @@ export class ClaudeCodeHooks {
       if (hook.kind === "prompt") {
         this.sessions.delete(hook.sessionId);
         const found = await this.find(hook.prompt, store);
-        if (found === undefined) {
+        if (found === "many") {
+          writeError("/claude-code: the prompt holds the identities of two or more open events, so it matches none");
+        } else if (found === undefined) {
           writeError("/claude-code: the prompt holds no identity of an open event");
         } else {
           this.sessions.set(hook.sessionId, found);
@@ -63,22 +65,20 @@ export class ClaudeCodeHooks {
     }
   }
 
-  /** The open event whose identity the prompt holds. The longest identity wins, then the last stored. */
-  private async find(prompt: string, store: EventStore): Promise<Match | undefined> {
-    let best: Match | undefined;
+  /** The open event whose identity the prompt holds; "many" when the prompt holds two or more. */
+  private async find(prompt: string, store: EventStore): Promise<Match | "many" | undefined> {
+    const found: Match[] = [];
     for (const event of await store.openEvents()) {
-      if (event.identity === "" || !holdsWhole(prompt, event.identity)) {
-        continue;
-      }
-      if (best === undefined || event.identity.length >= best.identity.length) {
-        best = { identity: event.identity, startTime: event.startTime };
+      if (event.identity !== "" && holdsWhole(prompt, event.identity)) {
+        found.push({ identity: event.identity, startTime: event.startTime });
       }
     }
-    return best;
+    return found.length > 1 ? "many" : found[0];
   }
 }
 
-const identifierCharacter = /[A-Za-z0-9_-]/;
+// A letter or a digit of any script, `_` or `-`.
+const identifierCharacter = /[\p{L}\p{N}_-]/u;
 
 /** True when the text holds the identity with no identifier character on either side of it. */
 function holdsWhole(text: string, identity: string): boolean {
