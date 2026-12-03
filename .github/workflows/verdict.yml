@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Take the main branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -60,7 +60,7 @@ jobs:
           fi
 
       - name: Take the files of the change request, as data
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ steps.pr.outputs.sha }}
           path: change
@@ -133,8 +133,15 @@ jobs:
           VERDICT_CODE: ${{ steps.verdict.outputs.code }}
           PR_SHA: ${{ steps.pr.outputs.sha || github.event.workflow_run.head_sha }}
         run: |
+          # The state of the check, from the exit code of the verdict: 0 is ready, 3 waits for a check with no
+          # result yet, and each other value, also no value, is not ready. A check that waits is in progress: it
+          # has no red mark, it names what it waits for, and it still blocks the merge, because it has no result.
           # The shell runs with -e: a read of a missing verdict.txt must not end the step before the fallback.
-          CONCLUSION=$([ "$VERDICT_CODE" = "0" ] && echo success || echo failure)
+          case "$VERDICT_CODE" in
+            0) STATE=(-f status=completed -f conclusion=success) ;;
+            3) STATE=(-f status=in_progress) ;;
+            *) STATE=(-f status=completed -f conclusion=failure) ;;
+          esac
           # With no verdict, the check holds the message of the collector, when the collector left one.
           TEXT=verdict.txt
           [ -s verdict.txt ] || TEXT=collect.txt
@@ -143,11 +150,22 @@ jobs:
           [ -n "$TITLE" ] || TITLE="the verdict could not run"
           SUMMARY=$(cat "$TEXT" 2>/dev/null || true)
           [ -n "$SUMMARY" ] || SUMMARY="the verdict could not run; see the log of the job"
-          gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" \
-            -f name=verdict -f head_sha="$PR_SHA" -f status=completed -f conclusion="$CONCLUSION" \
-            -f "output[title]=$TITLE" -f "output[summary]=$SUMMARY" >/dev/null
+          # A check of an earlier run of the verdict that waits on this commit gets the new state, so that no
+          # check stays in progress after a later verdict. The mark `charter-verdict` tells it from the check
+          # of a job with the same name. With no such check, or when the list cannot be read, a new one is made.
+          OPEN=$(gh api "repos/$GITHUB_REPOSITORY/commits/$PR_SHA/check-runs?check_name=verdict&status=in_progress&filter=all&per_page=100" \
+            --jq '[.check_runs[] | select(.external_id == "charter-verdict" and .status == "in_progress")][0].id // empty' 2>/dev/null || true)
+          if [[ "$OPEN" =~ ^[0-9]+$ ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$OPEN" "${STATE[@]}" \
+              -f "output[title]=$TITLE" -f "output[summary]=$SUMMARY" >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" \
+              -f name=verdict -f head_sha="$PR_SHA" -f external_id=charter-verdict "${STATE[@]}" \
+              -f "output[title]=$TITLE" -f "output[summary]=$SUMMARY" >/dev/null
+          fi
           echo "$SUMMARY"
-          [ "$CONCLUSION" = "success" ]
+          # The run of the workflow ends with success for a verdict that is ready or that waits.
+          [ "$VERDICT_CODE" = "0" ] || [ "$VERDICT_CODE" = "3" ]
 
       # The verdict merges only when the record says so. The merge uses the secret CHARTER_MERGE_TOKEN, a token
       # that a person creates: a merge with the token of the workflow starts no workflow on the main branch. The
