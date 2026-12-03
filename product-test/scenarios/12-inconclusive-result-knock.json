@@ -21,8 +21,7 @@
       "identity": "event-1",
       "startTime": "2026-11-20T08:00:00Z",
       "rule": "the result is marked as inconclusive",
-      "text": "The agent could not find the cause.",
-      "steps": []
+      "text": "The agent could not find the cause."
     }
   ]
 }

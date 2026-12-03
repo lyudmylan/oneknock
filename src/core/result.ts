@@ -58,7 +58,11 @@ export async function judgeResult(
   const message: Message = { level, identity, startTime, rule, text };
   try {
     if (level === "knock") {
-      message.steps = await store.steps(identity, startTime);
+      // An event with no step gets no value `steps`, as at the time limit.
+      const steps = await store.steps(identity, startTime);
+      if (steps.length > 0) {
+        message.steps = steps;
+      }
     }
     await channel.send(message);
   } catch (error) {

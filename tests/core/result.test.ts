@@ -61,7 +61,6 @@ test("a result that is marked as inconclusive gets a knock", async () => {
     startTime: "2026-11-20T08:00:00Z",
     rule: "the result is marked as inconclusive",
     text: "the text of the result",
-    steps: [],
   };
   expect(judgement).toEqual({ state: "waiting", message: expected });
   expect(channel.messages).toEqual([expected]);
@@ -80,7 +79,6 @@ test("a result that no rule decides gets a knock until the model exists", async 
       startTime: "2026-11-20T08:00:00Z",
       rule: "no model judges the result yet",
       text: "the text of the result",
-      steps: [],
     },
   ]);
 });
@@ -250,12 +248,13 @@ test("a knock from a result that no rule decides holds the steps", async () => {
   expect(channel.messages[0]?.steps).toEqual(TWO);
 });
 
-test("a knock from a result with no step holds an empty list", async () => {
+test("a knock from a result for an event with no step holds no steps", async () => {
   const channel = listChannel();
   const store = new MemoryEventStore();
   await openWithSteps(channel, store, 0);
   await judgeResult(result(), channel, store);
-  expect(channel.messages[0]?.steps).toEqual([]);
+  expect(channel.messages).toHaveLength(1);
+  expect("steps" in channel.messages[0]!).toBe(false);
 });
 
 test("a failed read of the steps unmarks the result, so the next call sends the knock", async () => {

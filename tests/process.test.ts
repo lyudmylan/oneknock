@@ -103,3 +103,69 @@ test("oneknock does not start without a token", () => {
   expect(short.stdout + short.stderr).toContain("ONEKNOCK_TOKENS");
   expect(short.stdout + short.stderr).not.toContain("tiny-secret");
 });
+
+// intents/work-item-76.md, check 1
+test("the stop waits for a check that still runs and ends at the limit", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  const recordFile = join(folder, "messages.jsonl");
+  // The preload makes the write of the first knock end never, so its check keeps running.
+  const LIMIT_MS = 1500;
+  const child = spawn("node", ["--import", "./tests/slow-record-write.ts", "src/main.ts"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      ONEKNOCK_RECORD_FILE: recordFile,
+      ONEKNOCK_PORT: "0",
+      ONEKNOCK_TOKENS: TOKEN,
+      ONEKNOCK_TIME_LIMIT_SECONDS: "1",
+      ONEKNOCK_STOP_WAIT_MS: String(LIMIT_MS),
+    },
+  });
+  try {
+    const address = await new Promise<string>((resolve, reject) => {
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+        const found = /(http:\/\/\S+)\s*$/m.exec(output);
+        if (found?.[1] !== undefined) {
+          resolve(found[1]);
+        }
+      });
+      child.on("error", reject);
+      child.on("exit", () => reject(new Error(`the process ended early: ${output}`)));
+    });
+    // The preload writes a line when the write of the knock begins and never ends.
+    const blocked = new Promise<void>((resolve, reject) => {
+      let errors = "";
+      child.stderr.on("data", (chunk: Buffer) => {
+        errors += chunk.toString();
+        if (errors.includes("slow-record-write: blocked")) {
+          resolve();
+        }
+      });
+      child.on("exit", () => reject(new Error("the process ended before the write began")));
+    });
+    const response = await fetch(`${address}/events`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        state: "open",
+        identity: "event-1",
+        startTime: "2026-11-20T08:00:00Z",
+        urgent: false,
+      }),
+    });
+    expect(response.status).toBe(200);
+    await blocked;
+    const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+    const started = Date.now();
+    child.kill("SIGTERM");
+    expect(await exited).toBe(0);
+    const waited = Date.now() - started;
+    expect(waited).toBeGreaterThanOrEqual(LIMIT_MS - 100);
+    expect(waited).toBeLessThan(LIMIT_MS + 3000);
+  } finally {
+    child.kill("SIGKILL");
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 30000);
