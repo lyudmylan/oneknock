@@ -1,0 +1,56 @@
+{
+  "name": "a prompt that holds the identities of two open events gets no match, and the time limit knocks for both",
+  "settings": { "ONEKNOCK_TIME_LIMIT_SECONDS": "1" },
+  "waitMs": 3000,
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-2", "startTime": "2026-11-20T08:05:00Z", "urgent": false }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-3",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Investigate event-1 and event-2 and report what you find."
+      }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-3",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": "ls" },
+        "tool_response": "notes.md",
+        "tool_use_id": "tool-1"
+      }
+    },
+    {
+      "path": "/claude-code",
+      "body": {
+        "session_id": "session-3",
+        "transcript_path": "transcript.jsonl",
+        "cwd": "work",
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "Both events are open."
+      }
+    }
+  ],
+  "messages": [
+    { "level": "knock", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "rule": "the time limit passed with no result" },
+    { "level": "knock", "identity": "event-2", "startTime": "2026-11-20T08:05:00Z", "rule": "the time limit passed with no result" }
+  ]
+}

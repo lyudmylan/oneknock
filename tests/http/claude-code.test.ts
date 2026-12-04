@@ -1,4 +1,5 @@
 // The address of the hooks of Claude Code.
+import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -27,11 +28,13 @@ interface Setup {
   channel: Channel;
   messages: Message[];
   failSends: { on: boolean };
+  errors: string[];
 }
 
 async function start(): Promise<Setup> {
   const messages: Message[] = [];
   const failSends = { on: false };
+  const errors: string[] = [];
   const channel: Channel = {
     async send(message) {
       if (failSends.on) {
@@ -46,12 +49,12 @@ async function start(): Promise<Setup> {
     tokens: [TOKEN],
     channel,
     store,
-    writeError: () => {},
+    writeError: (line) => errors.push(line),
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { url, store, channel, messages, failSends };
+  return { url, store, channel, messages, failSends, errors };
 }
 
 function hook(
@@ -300,4 +303,118 @@ test("a stop with no text sends nothing and a later stop is judged", async () =>
   expect(s.messages).toEqual([]);
   await hook(s, stop("s1", "done"));
   expect(s.messages.map((m) => m.text)).toEqual(["done"]);
+});
+
+// intents/work-item-90.md, check 1
+test("a prompt that names event-1é does not match event-1", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await hook(s, prompt("s1", "look at event-1é"));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", START)).toEqual([]);
+  await hook(s, prompt("s1", "look at event-1."));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", START)).toHaveLength(1);
+});
+
+// intents/work-item-90.md, check 1 (a letter outside the basic plane is one character)
+test("a prompt that names event-1 with an astral letter next to it does not match event-1", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await hook(s, prompt("s1", "look at event-1\u{1D4B3}"));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", START)).toEqual([]);
+});
+
+// one identity with two start times is one event: the last stored wins
+test("a prompt that names one identity with two start times still matches", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await s.store.open("event-1", "2026-11-21T08:00:00Z", new Date());
+  await hook(s, prompt("s1", "look at event-1"));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", "2026-11-21T08:00:00Z")).toHaveLength(1);
+});
+
+// intents/work-item-90.md, check 2
+test("a prompt that names xevent-1 does not match event-1", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await hook(s, prompt("s1", "look at xevent-1"));
+  await hook(s, used("s1", "Bash"));
+  expect(await s.store.steps("event-1", START)).toEqual([]);
+});
+
+// intents/work-item-90.md, check 3
+test("a prompt that names two open events gets no match", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await opened(s, "event-1-b");
+  await hook(s, prompt("s1", "event-1"));
+  await hook(s, prompt("s1", "event-1 and event-1-b"));
+  expect(s.errors.filter((line) => line.includes("two or more"))).toHaveLength(1);
+  await hook(s, used("s1", "Bash"));
+  await hook(s, stop("s1", "done"));
+  expect(s.messages).toEqual([]);
+  expect(await s.store.steps("event-1", START)).toEqual([]);
+  expect(await s.store.steps("event-1-b", START)).toEqual([]);
+  // An identity that holds another one whole matches one event only.
+  await hook(s, prompt("s2", "event-1-b"));
+  await hook(s, used("s2", "Bash"));
+  expect(await s.store.steps("event-1-b", START)).toHaveLength(1);
+});
+
+// intents/work-item-90.md, check 4
+test("the time limit knocks for the events of a prompt that got no match", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await opened(s, "event-2");
+  await hook(s, prompt("s1", "event-1 event-2"));
+  await hook(s, stop("s1", "done"));
+  expect(s.messages).toEqual([]);
+  const limit = await judgeTimeLimit(new Date(Date.now() + 60_000), 1, s.channel, s.store);
+  expect(limit.sent).toHaveLength(2);
+  expect(s.messages.map((m) => [m.level, m.identity]).sort()).toEqual([
+    ["knock", "event-1"],
+    ["knock", "event-2"],
+  ]);
+});
+
+// intents/work-item-90.md, check 5
+test("the hook settings of the README fit the endpoint", async () => {
+  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  const block = /```json\n([\s\S]*?)\n```/.exec(readme)?.[1];
+  expect(block).toBeDefined();
+  const settings = JSON.parse(block ?? "") as {
+    hooks: Record<string, { hooks: Record<string, unknown>[] }[]>;
+  };
+  expect(Object.keys(settings.hooks).sort()).toEqual([
+    "PostToolUse",
+    "PostToolUseFailure",
+    "Stop",
+    "UserPromptSubmit",
+  ]);
+  for (const groups of Object.values(settings.hooks)) {
+    expect(groups).toHaveLength(1);
+    for (const entry of groups[0]?.hooks ?? []) {
+      expect(entry["type"]).toBe("http");
+      expect(new URL(entry["url"] as string).pathname).toBe("/claude-code");
+      const value = (entry["headers"] as Record<string, string>)["Authorization"] ?? "";
+      const name = /^Bearer \$([A-Z_][A-Z0-9_]*)$/.exec(value)?.[1];
+      expect(name).toBeDefined();
+      expect(entry["allowedEnvVars"]).toContain(name);
+    }
+  }
+});
+
+// intents/work-item-90.md, check 6
+test("a hook call over the limit is refused and stores no step", async () => {
+  const s = await start();
+  await opened(s, "event-1");
+  await hook(s, prompt("s1", "event-1"));
+  const big = await hook(s, used("s1", "Bash", "x".repeat(1_100_000)));
+  expect(big.status).toBe(413);
+  expect(await s.store.steps("event-1", START)).toEqual([]);
+  await hook(s, used("s1", "Bash", "small"));
+  expect(await s.store.steps("event-1", START)).toHaveLength(1);
 });
