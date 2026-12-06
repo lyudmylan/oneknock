@@ -1,6 +1,6 @@
 # Plan: the on-call use case holds the defaults (#99)
 
-Intent: `intents/work-item-99.md`, checks 1 to 9.
+Intent: `intents/work-item-99.md`, checks 1 to 10.
 
 ## Steps
 
@@ -20,5 +20,5 @@ Intent: `intents/work-item-99.md`, checks 1 to 9.
 ## Tests
 
 - `tests/configuration.test.ts`: the default file passes the check; no file gives a copy; a left-out field keeps the default.
-- `tests/on-call/defaults.test.ts`: no value of the use case under `src/` (a search that reads no file fails); the folder and its file; the README text.
+- `tests/on-call/defaults.test.ts`: no value of the use case under `src/` (a search that reads no file fails); the folder and its file; the README text; the documents name the default file (check 10).
 - `tests/core/boundary.test.ts` stays as it is.

@@ -51,6 +51,8 @@ Each check proves one sentence of the goal or of the scope.
    command: `node product-test/run.ts`
 9. The quality gate and the contract checks pass, with the documents changed.
    command: `charter-check all charter.toml`
+10. The documents say what a use case holds today: the rows "Start of the process" and "Event format" and the paragraph about use cases in `docs/architecture.md`, and `docs/product.md`, each name `on-call/configuration.json`.
+   test: `tests/on-call/defaults.test.ts::the documents name the default file of the on-call use case`
 
 ## Manual checks
 

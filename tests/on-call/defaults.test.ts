@@ -59,3 +59,18 @@ test("the README tells a team to copy the default file", () => {
   expect(section).toMatch(/change the copy/i);
   expect(section).toContain("ONEKNOCK_CONFIG_FILE");
 });
+
+test("the documents name the default file of the on-call use case", () => {
+  const file = "on-call/configuration.json";
+  const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
+  const lines = architecture.split("\n");
+  for (const start of ["| Start of the process |", "| Event format |"]) {
+    const row = lines.find((line) => line.startsWith(start));
+    expect(row).toBeDefined();
+    expect(row).toContain(file);
+  }
+  const paragraph = architecture.split(/\n\s*\n/).find((block) => block.includes("is a set of defaults for them"));
+  expect(paragraph).toBeDefined();
+  expect(paragraph).toContain(file);
+  expect(readFileSync(join(root, "docs", "product.md"), "utf8")).toContain(file);
+});
