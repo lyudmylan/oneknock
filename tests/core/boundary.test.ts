@@ -1,10 +1,11 @@
-// Two checks that hold for each later change of the core.
+// Checks that hold for each later change of the core.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect, test } from "vitest";
 
+import { MODEL_KINDS } from "../../src/model/index.ts";
 import { sources } from "./import-sources.ts";
 
 const coreFolder = resolve(dirname(fileURLToPath(import.meta.url)), "../../src/core");
@@ -59,6 +60,20 @@ test("the core holds no term of the on-call use case", () => {
     return terms
       .filter((term) => text.includes(term.toLowerCase()))
       .map((term) => `${relative(coreFolder, file)}: ${term}`);
+  });
+  expect(found).toEqual([]);
+});
+
+// intents/work-item-100.md, check 9
+test("the core holds no term of a kind of model", () => {
+  const files = coreFiles();
+  expect(files.length).toBeGreaterThan(0);
+  expect(MODEL_KINDS.length).toBeGreaterThan(0);
+  const found = files.flatMap((file) => {
+    const text = readFileSync(file, "utf8");
+    return MODEL_KINDS.filter((kind) => new RegExp(`\\b${kind}\\b`, "i").test(text)).map(
+      (kind) => `${relative(coreFolder, file)}: ${kind}`,
+    );
   });
   expect(found).toEqual([]);
 });

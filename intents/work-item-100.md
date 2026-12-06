@@ -54,7 +54,7 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/configuration.test.ts::the model setting is checked with its threshold and its time limit`
 8. A `Stop` of Claude Code with a text that no rule decides is judged by the model.
    test: `tests/http/claude-code.test.ts::a stop of a run is judged by the model because the agent marks nothing`
-9. The core holds no term of a kind of model: no file in `src/core` contains a kind name from `src/model/index.ts`.
+9. The core holds no term of a kind of model: no file in `src/core` contains a kind name from `src/model/index.ts`. The test is new, in the existing file `tests/core/boundary.test.ts`; it reads the kind names from `src/model/index.ts` and fails when any file in `src/core` contains one. The plan lists the file among its changed files, with a step for the test.
    test: `tests/core/boundary.test.ts::the core holds no term of a kind of model`
 10. The product test shows the three scenarios: a number above the threshold gives a knock, a number below it gives a quiet message, and a failure of the model gives a knock; the other scenarios keep their answers. The new scenarios are 23 to 25 in `product-test/scenarios/`.
     command: `node product-test/run.ts`
