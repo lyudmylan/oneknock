@@ -3,8 +3,11 @@
 # The scripts of Charter are fetched at the version that the contract names, outside the checkout.
 name: tests
 
+# The workflow `milestone` calls this workflow for the main branch when each work item of a milestone is closed:
+# the record of the release holds the result of each job. Such a call gets no secret either.
 on:
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read

@@ -25,6 +25,7 @@ permissions:
   contents: read
   issues: write
   actions: write   # the start of the workflow `run`
+  pull-requests: read   # the scope of the release names the merged change request that closed an issue
 
 # One decision at a time, so that two decisions do not start two work items. The others wait in the order of
 # their start: without `queue: max` the code host keeps one waiting decision, and a new one cancels it.
@@ -41,6 +42,8 @@ jobs:
     timeout-minutes: 10
     env:
       MILESTONE: ${{ inputs.milestone || github.event.issue.milestone.title }}
+    outputs:
+      complete: ${{ steps.scope.outputs.complete }}
     steps:
       - name: Take the main branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -111,3 +114,72 @@ jobs:
             gh issue comment "$START" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/milestone/failed.md"
             exit 1
           fi
+
+      # The scope of the release: which work items of the milestone are merged, which are open, and which wait
+      # and why. The script prints the lines, and writes them into one block at the end of the description of
+      # the milestone; the text of the leader outside the block stays as it is. A start by hand writes the first
+      # block, with the plan at the start; a later run writes only a block that exists. The step runs after the
+      # start, so a work item that started shows as started, and also when the start of the run failed.
+      - name: Write the scope of the release
+        id: scope
+        if: always() && env.MILESTONE != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          # The output goes through `tee`, so the step fails only with this line when the script fails.
+          set -o pipefail
+          FIRST=()
+          if [ "$BY_HAND" = "true" ]; then FIRST=(--start); fi
+          python3 "$CHARTER_SCRIPTS/charter_milestone.py" scope --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE" \
+            --write "${FIRST[@]}" --time "$(date -u -Iminutes)" | tee "$RUNNER_TEMP/scope.txt"
+          grep -x 'complete=true' "$RUNNER_TEMP/scope.txt" >> "$GITHUB_OUTPUT" || echo "complete=false" >> "$GITHUB_OUTPUT"
+
+  # The test of a release. When no work item of the milestone is open, the tests of the repo run on the main
+  # branch: the workflow `tests`, with its quality checks and its product test. It runs the code of the main
+  # branch, with no secret and with no write access. A start by hand from another branch gives no test and no
+  # record: the commit of such a run is no commit of the main branch.
+  test:
+    name: test
+    needs: milestone
+    if: needs.milestone.outputs.complete == 'true' && github.ref_name == github.event.repository.default_branch
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tests.yml
+
+  # The record of a release: the work items of the release and the result of each job of the test, on a draft
+  # release page. This is the one job with write access to the contents of the repo, which the code host needs
+  # for a release page. It runs no agent and no file of the product: only the script of Charter. It makes no
+  # tag: a person publishes the draft, and that makes the tag. A failed test gives a record that is not ready.
+  record:
+    name: record
+    needs: [milestone, test]
+    if: always() && needs.milestone.outputs.complete == 'true' && github.ref_name == github.event.repository.default_branch && (needs.test.result == 'success' || needs.test.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # the draft release page
+      issues: read
+      pull-requests: read    # the change request that closed an issue
+      actions: read          # the result of each job of the test
+    env:
+      MILESTONE: ${{ inputs.milestone || github.event.issue.milestone.title }}
+    steps:
+      - name: Take the main branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Fetch Charter at the version of the contract
+        run: |
+          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("charter.toml", "rb"))["charter"]["version"])')
+          git clone --quiet --depth 1 --branch "charter--v$VERSION" https://github.com/lyudmylan/charter "$RUNNER_TEMP/charter"
+          echo "CHARTER_SCRIPTS=$RUNNER_TEMP/charter/charter/scripts" >> "$GITHUB_ENV"
+
+      - name: Write the record of the release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 "$CHARTER_SCRIPTS/charter_milestone.py" release --repo "$GITHUB_REPOSITORY" --milestone "$MILESTONE" \
+            --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --job test --write

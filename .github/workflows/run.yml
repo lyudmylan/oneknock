@@ -289,6 +289,7 @@ jobs:
           THRESHOLD: ${{ needs.decide.outputs.threshold }}
           PLANNER: ${{ steps.planner_brief.outputs.planner }}
           SMALL: ${{ needs.decide.outputs.small }}
+          DOCUMENTS: ${{ needs.decide.outputs.documents }}
         run: |
           RUN="$RUNNER_TEMP/run"
           if [ "${ANSWER:-}" = "true" ]; then
@@ -296,6 +297,8 @@ jobs:
             if [ "${PLANNER:-}" = "true" ]; then CORRECTED=(--corrected); fi
             KIND=()
             if [ "${SMALL:-}" = "true" ]; then KIND=(--small); fi
+            # The decision says whether the gate of the documents fails: the brief then names the fault.
+            if [ "${DOCUMENTS:-}" = "true" ]; then KIND+=(--documents); fi
             python3 "$CHARTER_SCRIPTS/charter_run.py" brief --issue "$RUN/issue.json" --intent "$INTENT" \
               --reports "$RUN/comments.json" --threshold "$THRESHOLD" --out "$RUN/brief.md" "${CORRECTED[@]}" "${KIND[@]}"
           else
@@ -535,6 +538,7 @@ jobs:
       round: ${{ steps.answer.outputs.round }}
       threshold: ${{ steps.answer.outputs.threshold }}
       small: ${{ steps.answer.outputs.small }}
+      documents: ${{ steps.answer.outputs.documents }}
     steps:
       - name: Take the main branch, for the decision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
