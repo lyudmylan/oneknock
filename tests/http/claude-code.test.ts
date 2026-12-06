@@ -383,7 +383,7 @@ test("the time limit knocks for the events of a prompt that got no match", async
 // intents/work-item-90.md, check 5
 test("the hook settings of the README fit the endpoint", async () => {
   const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
-  const block = /```json\n([\s\S]*?)\n```/.exec(readme)?.[1];
+  const block = [...readme.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => m[1]).find((b) => b?.includes('"hooks"'));
   expect(block).toBeDefined();
   const settings = JSON.parse(block ?? "") as {
     hooks: Record<string, { hooks: Record<string, unknown>[] }[]>;

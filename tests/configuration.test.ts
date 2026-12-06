@@ -74,6 +74,8 @@ test("a missing file, a file that is no JSON, and a wrong value are refused", as
     ["rules[0].action", JSON.stringify({ rules: [{ ...rule, action: secret }] })],
     ["rules[0].when.value", JSON.stringify({ rules: [{ ...rule, when: { value: secret, equals: true } }] })],
     ["rules[0].when.equals", JSON.stringify({ rules: [{ ...rule, when: { value: "urgent", equals: 3 } }] })],
+    ["rules[0].when.equals", JSON.stringify({ rules: [{ ...rule, when: { value: "urgent", equals: "yes" } }] })],
+    ["rules[0].when.equals", JSON.stringify({ rules: [{ ...rule, when: { value: "state", equals: true } }] })],
     ["rules[0].name", JSON.stringify({ rules: [{ ...rule, name: 5 }] })],
     ["rules", JSON.stringify({ rules: "knock" })],
     ["port", JSON.stringify({ port: 80 })],

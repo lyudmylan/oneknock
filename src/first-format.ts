@@ -1,4 +1,4 @@
-// The first map of event formats, as data, until the configuration of a team exists.
+// The first map of event formats, as data, the default of the configuration, which the file of a team can replace.
 
 import { alertmanagerFormat } from "./format/alertmanager.ts";
 import type { EventFormat } from "./format/event-format.ts";

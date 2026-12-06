@@ -68,6 +68,9 @@ function readRule(item: unknown, field: string): Rule {
   if (typeof equals !== "string" && typeof equals !== "boolean") {
     throw fault(`${field}.when.equals`, "must be text or true or false");
   }
+  if (typeof equals !== (value === "urgent" ? "boolean" : "string")) {
+    throw fault(`${field}.when.equals`, value === "urgent" ? "must be true or false for urgent" : "must be text for this value");
+  }
   const action = item["action"];
   if (typeof action !== "string" || !Object.hasOwn(ACTIONS, action)) {
     throw fault(`${field}.action`, 'must be "knock" or "quiet message"');
