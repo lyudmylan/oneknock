@@ -45,10 +45,13 @@ Each check proves one sentence of the goal or of the scope.
    command: `node -e "import('pg').then(m => process.exit(typeof m.default.Client === 'function' ? 0 : 1))"`
 6. Node loads the server package of the protocol.
    command: `node -e "import('@modelcontextprotocol/server').then(m => process.exit(typeof m.McpServer === 'function' ? 0 : 1))"`
-7. No file under `src/` uses the two packages.
-   command: `sh -c '! grep -rqE "from \"(pg|@modelcontextprotocol/server)\"" src'`
+7. No file under `src/` uses the two packages, with each form of an import and each kind of quote.
+   command: `sh -c 'test -d src && ! grep -rqE "(from|import|require\()[ ]*.(pg|@modelcontextprotocol/server)[^a-zA-Z0-9_-]" src'`
+8. The rows "Record store" and "MCP server" of the architecture document name the package and the choice.
+   command: `grep -qE '^\| Record store \|.*Choice: the package .pg. is the client' docs/architecture.md`
+   command: `grep -qE '^\| MCP server \|.*Choice:.*@modelcontextprotocol/server' docs/architecture.md`
 
 ## Manual checks
 
-8. The two reviewers post their reports on the change request of this work item.
+9. The two reviewers post their reports on the change request of this work item.
    who: the leader reads that both reports are there. Not automatic: the reviewers work with the model.
