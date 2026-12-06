@@ -1,6 +1,6 @@
 # Plan: one configuration file for a team (#98)
 
-Intent: `intents/work-item-98.md`, checks 1 to 10.
+Intent: `intents/work-item-98.md`, checks 1 to 11.
 
 ## Steps
 
