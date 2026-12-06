@@ -21,8 +21,10 @@ At the limit oneknock calls no model, and it knocks.
 
 Rules decide the clear cases: a severe alert, the time limit, and a result that the agent marks
 as inconclusive. A model judges the other results and returns a number for its confidence. The model
-also reads the knowledge about the services of the team. A threshold turns the number into the action.
-The rules and the threshold come with defaults, and each team sets its own.
+also reads the knowledge about the services of the team. A threshold turns the number into the action: a number at the threshold or above gives a knock, and a
+number below it gives a quiet message. When the model fails, oneknock knocks. The team sets the model,
+its instruction, its threshold and the time limit of one call in one setting, `model`, of the configuration
+file. The rules and the threshold come with defaults, and each team sets its own.
 
 The monitoring of the team creates the alerts. The repository holds default alert rules as a
 configuration template for that monitoring, and a team replaces them with its own. The default alert
@@ -69,7 +71,8 @@ minutes. A second use case comes later.
 - The core receives the alert, the steps and the result, judges, sends the knock or the message, and
   records each judgement with its cost. Its code has no on-call term in it and uses nothing from a use
   case, and a test checks this. Its first code judges an event with one rule, and it judges at the time
-  limit and at the result with rules. It keeps the steps of the agent for each event, and a knock that
+  limit and at the result with rules, and a result that no rule decides goes to the model of the
+  configuration (the kind `stored` today; a model over the network is not built yet). It keeps the steps of the agent for each event, and a knock that
   comes from a result, or from the time limit, holds them. The rest is not built yet.
 - The on-call use case holds the default rules, the default model with its instruction and its
   threshold, the template of alert rules, the lab scenarios and the results. Today it holds one thing: the

@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 
 import type { Channel, Message } from "../../src/core/channel.ts";
+import type { Model, ModelOutput, ModelSetting } from "../../src/core/model.ts";
 import type { Event } from "../../src/core/event.ts";
 import { judgeEvent } from "../../src/core/judge.ts";
 import { judgeResult, type Result } from "../../src/core/result.ts";
@@ -67,7 +68,7 @@ test("a result that is marked as inconclusive gets a knock", async () => {
 });
 
 // intents/agent-result.md, check 2
-test("a result that no rule decides gets a knock until the model exists", async () => {
+test("with no model a result that no rule decides gets a knock", async () => {
   const channel = listChannel();
   const store = new MemoryEventStore();
   await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
@@ -306,4 +307,102 @@ test("a knock from a result and a knock at the time limit hold steps", async () 
   expect(limit.messages[0]?.rule).toBe(TIME_LIMIT_RULE);
   // Since #83 a knock at the time limit holds the steps of its event too.
   expect(limit.messages[0]?.steps).toEqual([{ call: "c", output: "o" }]);
+});
+
+// intents/work-item-100.md, checks 1 to 5
+const setting = (judge: Model["judge"], threshold = 0.7, timeLimitMs = 1000): ModelSetting => ({
+  model: { judge },
+  threshold,
+  timeLimitMs,
+});
+const giving = (confidence: number): Model["judge"] => async () => ({ confidence, output: "full output", cost: 0.01 });
+
+async function judgeWith(
+  model: ModelSetting,
+  values: Partial<Result> = {},
+): Promise<{ messages: Message[]; steps: number }> {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await store.addStep("event-1", "2026-11-20T08:00:00Z", { call: "check", output: "ok" });
+  await judgeResult(result(values), channel, store, model);
+  return { messages: channel.messages, steps: channel.messages[0]?.steps?.length ?? 0 };
+}
+
+test("a number at the threshold or above gets a knock", async () => {
+  for (const confidence of [0.7, 0.95]) {
+    const { messages, steps } = await judgeWith(setting(giving(confidence)));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.level).toBe("knock");
+    expect(messages[0]?.rule).toBe(`the model confidence ${confidence} is at or above the threshold 0.7`);
+    expect(messages[0]?.text).toBe("the text of the result");
+    expect(steps).toBe(1);
+  }
+});
+
+test("a number below the threshold gets a quiet message that names the number and the threshold", async () => {
+  const { messages } = await judgeWith(setting(giving(0.2)));
+  expect(messages).toEqual([
+    {
+      level: "quiet message",
+      identity: "event-1",
+      startTime: "2026-11-20T08:00:00Z",
+      rule: "the model confidence 0.2 is below the threshold 0.7",
+      text: "the text of the result",
+    },
+  ]);
+});
+
+test("a failure of the model gets a knock with its reason", async () => {
+  const cases: [Model["judge"], string, number?][] = [
+    [async () => ({ failure: "no output stored" }), "no output stored"],
+    [async () => { throw new Error("the service is down"); }, "the service is down"],
+    [() => new Promise<ModelOutput>(() => {}), "time limit", 20],
+    [async () => ({ output: "no number here", cost: 0 }) as unknown as ModelOutput, "no number"],
+    [giving(1.5), "no number"],
+    [giving(Number.NaN), "no number"],
+  ];
+  for (const [judge, reason, limit] of cases) {
+    const { messages, steps } = await judgeWith(setting(judge, 0.7, limit ?? 1000));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.level).toBe("knock");
+    expect(messages[0]?.rule).toContain("the model gave no judgement");
+    expect(messages[0]?.rule).toContain(reason);
+    expect(messages[0]?.text).toBe("the text of the result");
+    expect(steps).toBe(1);
+  }
+});
+
+test("a result that a rule decides does not call the model", async () => {
+  let calls = 0;
+  const model = setting(async () => {
+    calls += 1;
+    return { confidence: 0, output: "", cost: 0 };
+  });
+  // Marked as inconclusive: knock.
+  const inconclusive = await judgeWith(model, { inconclusive: true });
+  expect(inconclusive.messages[0]?.rule).toBe("the result is marked as inconclusive");
+  // Event that has its knock, and event that is closed: quiet message.
+  for (const state of ["knocked", "closed"] as const) {
+    const channel = listChannel();
+    const store = new MemoryEventStore();
+    await judgeEvent(event({ urgent: state === "knocked" }), [urgentGetsKnock], channel, store, T);
+    if (state === "closed") {
+      await judgeEvent(event({ state: "closed" }), [urgentGetsKnock], channel, store, T);
+    }
+    await judgeResult(result(), channel, store, model);
+  }
+  expect(calls).toBe(0);
+});
+
+test("a model call whose message failed is judged again", async () => {
+  const channel: Channel = {
+    async send(): Promise<void> {
+      throw new Error("send failed");
+    },
+  };
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], listChannel(), store, T);
+  await expect(judgeResult(result(), channel, store, setting(giving(0.9)))).rejects.toThrow("send failed");
+  expect(await store.markResult("event-1", "2026-11-20T08:00:00Z")).toBe("waiting");
 });

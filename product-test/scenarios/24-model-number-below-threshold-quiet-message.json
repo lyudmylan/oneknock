@@ -1,0 +1,36 @@
+{
+  "name": "a model number below the threshold gets a quiet message",
+  "configuration": {
+    "model": {
+      "kind": "stored",
+      "options": { "file": "product-test/models/stored.json" },
+      "instruction": "Judge whether a person is needed to act on the result.",
+      "threshold": 0.7,
+      "timeLimitMs": 2000
+    }
+  },
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-below", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/results",
+      "body": {
+        "identity": "event-below",
+        "startTime": "2026-11-20T08:00:00Z",
+        "inconclusive": false,
+        "text": "The service restarted."
+      }
+    }
+  ],
+  "messages": [
+    {
+      "level": "quiet message",
+      "identity": "event-below",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the model confidence 0.2 is below the threshold 0.7",
+      "text": "The service restarted."
+    }
+  ]
+}

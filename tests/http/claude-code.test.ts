@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, expect, test } from "vitest";
 
 import type { Channel, Message } from "../../src/core/channel.ts";
+import type { ModelSetting } from "../../src/core/model.ts";
 import { judgeTimeLimit } from "../../src/core/time-limit.ts";
 import { defaultConfiguration } from "../../src/configuration.ts";
 import { createEndpoint } from "../../src/http/endpoint.ts";
@@ -32,7 +33,7 @@ interface Setup {
   errors: string[];
 }
 
-async function start(): Promise<Setup> {
+async function start(model?: ModelSetting): Promise<Setup> {
   const messages: Message[] = [];
   const failSends = { on: false };
   const errors: string[] = [];
@@ -47,6 +48,7 @@ async function start(): Promise<Setup> {
   const store = new MemoryEventStore();
   const server = createEndpoint({
     rules: [urgentGetsKnock],
+    ...(model === undefined ? {} : { model }),
     tokens: [TOKEN],
     channel,
     store,
@@ -418,4 +420,34 @@ test("a hook call over the limit is refused and stores no step", async () => {
   expect(await s.store.steps("event-1", START)).toEqual([]);
   await hook(s, used("s1", "Bash", "small"));
   expect(await s.store.steps("event-1", START)).toHaveLength(1);
+});
+
+// intents/work-item-100.md, check 8
+test("a stop of a run is judged by the model because the agent marks nothing", async () => {
+  const seen: string[] = [];
+  const answers: Record<string, number> = { "event-1": 0.9, "event-2": 0.1 };
+  const s = await start({
+    threshold: 0.5,
+    timeLimitMs: 1000,
+    model: {
+      async judge(input) {
+        seen.push(input.text);
+        return { confidence: answers[input.identity] ?? 0, output: "o", cost: 0 };
+      },
+    },
+  });
+  for (const [session, identity, text] of [
+    ["s1", "event-1", "The cause is unclear."],
+    ["s2", "event-2", "Restarted the service."],
+  ] as const) {
+    await s.store.open(identity, START, new Date(START));
+    await hook(s, prompt(session, `Investigate ${identity}`));
+    expect((await hook(s, stop(session, text))).status).toBe(200);
+  }
+  expect(seen).toEqual(["The cause is unclear.", "Restarted the service."]);
+  expect(s.messages.map((message) => [message.identity, message.level])).toEqual([
+    ["event-1", "knock"],
+    ["event-2", "quiet message"],
+  ]);
+  expect(s.messages[1]?.rule).toBe("the model confidence 0.1 is below the threshold 0.5");
 });

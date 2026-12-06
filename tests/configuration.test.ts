@@ -138,3 +138,55 @@ test("with no file named the configuration is a copy of the default file", () =>
   expect(defaultConfiguration().rules).toEqual(defaultFile().rules);
   expect(defaultConfiguration().timeLimitSeconds).toBe(600);
 });
+
+// intents/work-item-100.md, check 7
+test("the model setting is checked with its threshold and its time limit", async () => {
+  expect(defaultConfiguration().model).toBeUndefined();
+  expect(defaultFile()).not.toHaveProperty("model");
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-model-"));
+  try {
+    const stored = join(folder, "stored.json");
+    await writeFile(stored, JSON.stringify({ "event-1": { confidence: 0.9, output: "o", cost: 0 } }), "utf8");
+    const model = (values: Record<string, unknown> = {}): Record<string, unknown> => ({
+      kind: "stored",
+      options: { file: stored },
+      instruction: "Judge whether a person is needed.",
+      threshold: 0.6,
+      timeLimitMs: 2000,
+      ...values,
+    });
+    const configuration = await withFile(JSON.stringify({ model: model() }), (path) => readConfiguration(path));
+    expect(configuration.model?.threshold).toBe(0.6);
+    expect(configuration.model?.timeLimitMs).toBe(2000);
+    expect(await configuration.model?.model.judge({ identity: "event-1", startTime: "s", text: "t" })).toMatchObject({
+      confidence: 0.9,
+    });
+    expect((await withFile("{}", (path) => readConfiguration(path))).model).toBeUndefined();
+
+    const wrong: [Record<string, unknown>, string][] = [
+      [model({ threshold: 1.5 }), "model.threshold"],
+      [model({ threshold: -0.1 }), "model.threshold"],
+      [model({ threshold: "0.5" }), "model.threshold"],
+      [model({ timeLimitMs: 0 }), "model.timeLimitMs"],
+      [model({ timeLimitMs: 1.5 }), "model.timeLimitMs"],
+      [model({ kind: "unknown" }), "model.kind"],
+      [model({ instruction: "" }), "model.instruction"],
+      [model({ extra: 1 }), "model.extra"],
+      [model({ options: { file: stored, more: 1 } }), "model.options.more"],
+      [model({ options: {} }), "model.options.file"],
+      [model({ options: { file: join(folder, "absent.json") } }), "model.options.file"],
+    ];
+    for (const [value, field] of wrong) {
+      let message = "";
+      try {
+        await withFile(JSON.stringify({ model: value }), (path) => readConfiguration(path));
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message, field).toContain(field);
+      expect(message).not.toContain("Judge whether");
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});

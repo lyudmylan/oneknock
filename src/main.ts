@@ -27,6 +27,7 @@ const server = createEndpoint({
   channel,
   store,
   formats: configuration.formats,
+  ...(configuration.model === undefined ? {} : { model: configuration.model }),
   tokens: settings.tokens,
 });
 

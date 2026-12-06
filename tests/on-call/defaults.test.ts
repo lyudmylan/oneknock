@@ -74,3 +74,18 @@ test("the documents name the default file of the on-call use case", () => {
   expect(paragraph).toContain(file);
   expect(readFileSync(join(root, "docs", "product.md"), "utf8")).toContain(file);
 });
+
+// intents/work-item-100.md, check 11
+test("the documents name the model setting of the configuration", () => {
+  const product = readFileSync(join(root, "docs", "product.md"), "utf8");
+  const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
+  for (const text of [product, architecture]) {
+    expect(text).not.toMatch(/until the judgement of the model exists/i);
+  }
+  expect(product).toContain("`model`");
+  const row = architecture.split("\n").find((line) => line.startsWith("| Start of the process |"));
+  expect(row).toContain("`model`");
+  expect(row).toContain("`timeLimitMs`");
+  const model = architecture.split("\n").find((line) => line.startsWith("| Model |"));
+  expect(model).toContain("`model`");
+});
