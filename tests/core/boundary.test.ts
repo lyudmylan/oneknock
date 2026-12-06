@@ -65,6 +65,8 @@ test("the core holds no term of the on-call use case", () => {
 });
 
 // intents/work-item-100.md, check 9
+// The test matches each kind name as a whole word, also in a comment. So a kind name is no common word
+// of the core: a comment in the core that uses such a word fails here and needs another word.
 test("the core holds no term of a kind of model", () => {
   const files = coreFiles();
   expect(files.length).toBeGreaterThan(0);

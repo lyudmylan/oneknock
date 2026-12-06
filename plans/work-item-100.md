@@ -16,7 +16,7 @@ Intent: `intents/work-item-100.md`, checks 1 to 13.
 ## Files
 
 - New: `src/core/model.ts`, `src/model/stored.ts`, `src/model/index.ts`, `tests/model/stored.test.ts`, `product-test/models/stored.json`, three scenarios 23 to 25
-- Changed: `src/core/result.ts`, `src/configuration.ts`, `src/main.ts`, `src/http/endpoint.ts`, `src/http/claude-code.ts`, the tests of result, configuration, claude-code, defaults and `tests/core/boundary.test.ts`, `docs/architecture.md`, `docs/product.md`
+- Changed: `src/core/result.ts`, `src/core/judge.ts` (one word of a comment: the word "stored" is a kind of model, so check 9 holds without it), `src/configuration.ts`, `src/main.ts`, `src/http/endpoint.ts`, `src/http/claude-code.ts`, the tests of result, configuration, claude-code, defaults and `tests/core/boundary.test.ts`, `docs/architecture.md`, `docs/product.md`
 
 ## Tests
 
