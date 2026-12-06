@@ -19,6 +19,26 @@ service with seeded defects, and the repository publishes both counts as they ar
 | [`AGENTS.md`](AGENTS.md)                       | The rules for work in this repo                              |
 | [`intents/`](intents/)                         | The intent of each work item: goal, scope, acceptance checks |
 
+## Configure a team
+
+The rules, the time limit and the event formats of a team are one JSON file. Set `ONEKNOCK_CONFIG_FILE` to its
+path, and oneknock reads it at its start; a change of the file needs a restart. A field that the file leaves
+out keeps its default, and with no file named oneknock starts with the defaults. A missing or wrong file ends
+the process with the exit code 1 and one error. The tokens, the port, the host and the record file stay
+settings of the process, and no token stands in this file.
+
+```json
+{
+  "rules": [
+    { "name": "an urgent event gets a knock", "when": { "value": "urgent", "equals": true }, "action": "knock" }
+  ],
+  "timeLimitSeconds": 600,
+  "formats": {
+    "alertmanager": { "kind": "alertmanager", "options": { "urgentLabel": "severity", "urgentValue": "critical" } }
+  }
+}
+```
+
 ## Connect an agent on Claude Code
 
 A team connects its agent on Claude Code with configuration only. Set the token of oneknock in the

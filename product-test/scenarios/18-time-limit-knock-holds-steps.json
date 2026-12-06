@@ -1,6 +1,6 @@
 {
   "name": "a knock at the time limit holds the steps of its event",
-  "settings": { "ONEKNOCK_TIME_LIMIT_SECONDS": "1" },
+  "configuration": { "timeLimitSeconds": 1 },
   "waitMs": 3000,
   "steps": [
     {

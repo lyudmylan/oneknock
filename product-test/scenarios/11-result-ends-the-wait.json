@@ -1,6 +1,6 @@
 {
   "name": "a result ends the wait for the time limit",
-  "settings": { "ONEKNOCK_TIME_LIMIT_SECONDS": "1" },
+  "configuration": { "timeLimitSeconds": 1 },
   "waitMs": 0,
   "steps": [
     {

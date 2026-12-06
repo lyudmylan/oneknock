@@ -1,0 +1,159 @@
+// The configuration of a team: its rules, its time limit and its event formats, read from one JSON file.
+// The core reads no file; it gets the result of this module as data.
+
+import { readFileSync } from "node:fs";
+
+import type { Action, EventValue, Rule } from "./core/rule.ts";
+import { firstFormats } from "./first-format.ts";
+import { urgentGetsKnock } from "./first-rule.ts";
+import { alertmanagerFormat } from "./format/alertmanager.ts";
+import type { EventFormat } from "./format/event-format.ts";
+
+/** What the process needs from the file, as data. */
+export interface Configuration {
+  rules: Rule[];
+  timeLimitSeconds: number;
+  /** The formats by name. */
+  formats: Record<string, EventFormat>;
+}
+
+/** The values of today, which hold when no file is named. */
+export function defaultConfiguration(): Configuration {
+  return { rules: [urgentGetsKnock], timeLimitSeconds: 600, formats: { ...firstFormats } };
+}
+
+const EVENT_VALUES: Record<EventValue, true> = { state: true, identity: true, startTime: true, urgent: true };
+const ACTIONS: Record<Action, true> = { knock: true, "quiet message": true };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function fault(field: string, problem: string): Error {
+  return new Error(`the configuration file is wrong: ${field} ${problem}`);
+}
+
+/** Refuses a key that is not in the list, so a typo does not pass in silence. */
+function onlyKeys(object: Record<string, unknown>, allowed: string[], field: string): void {
+  for (const key of Object.keys(object)) {
+    if (!allowed.includes(key)) {
+      throw fault(field === "" ? key : `${field}.${key}`, "is not a known field");
+    }
+  }
+}
+
+function readText(value: unknown, field: string): string {
+  if (typeof value !== "string" || value === "") {
+    throw fault(field, "must be text that is not empty");
+  }
+  return value;
+}
+
+function readRule(item: unknown, field: string): Rule {
+  if (!isObject(item)) {
+    throw fault(field, "must be an object");
+  }
+  onlyKeys(item, ["name", "when", "action"], field);
+  const name = readText(item["name"], `${field}.name`);
+  const when = item["when"];
+  if (!isObject(when)) {
+    throw fault(`${field}.when`, "must be an object");
+  }
+  onlyKeys(when, ["value", "equals"], `${field}.when`);
+  const value = when["value"];
+  if (typeof value !== "string" || !Object.hasOwn(EVENT_VALUES, value)) {
+    throw fault(`${field}.when.value`, "must name a value of an event");
+  }
+  const equals = when["equals"];
+  if (typeof equals !== "string" && typeof equals !== "boolean") {
+    throw fault(`${field}.when.equals`, "must be text or true or false");
+  }
+  if (typeof equals !== (value === "urgent" ? "boolean" : "string")) {
+    throw fault(`${field}.when.equals`, value === "urgent" ? "must be true or false for urgent" : "must be text for this value");
+  }
+  const action = item["action"];
+  if (typeof action !== "string" || !Object.hasOwn(ACTIONS, action)) {
+    throw fault(`${field}.action`, 'must be "knock" or "quiet message"');
+  }
+  return { name, when: { value: value as EventValue, equals }, action: action as Action };
+}
+
+function readFormat(item: unknown, field: string): EventFormat {
+  if (!isObject(item)) {
+    throw fault(field, "must be an object");
+  }
+  onlyKeys(item, ["kind", "options"], field);
+  if (item["kind"] !== "alertmanager") {
+    throw fault(`${field}.kind`, 'must be "alertmanager"');
+  }
+  const options = item["options"];
+  if (!isObject(options)) {
+    throw fault(`${field}.options`, "must be an object");
+  }
+  onlyKeys(options, ["urgentLabel", "urgentValue"], `${field}.options`);
+  return alertmanagerFormat({
+    urgentLabel: readText(options["urgentLabel"], `${field}.options.urgentLabel`),
+    urgentValue: readText(options["urgentValue"], `${field}.options.urgentValue`),
+  });
+}
+
+/** Checks the parsed file. A field that the file leaves out keeps the value of today. */
+export function parseConfiguration(data: unknown): Configuration {
+  if (!isObject(data)) {
+    throw fault("the file", "must hold one JSON object");
+  }
+  onlyKeys(data, ["rules", "timeLimitSeconds", "formats"], "");
+  const result = defaultConfiguration();
+  if (Object.hasOwn(data, "rules")) {
+    const rules = data["rules"];
+    if (!Array.isArray(rules)) {
+      throw fault("rules", "must be a list");
+    }
+    result.rules = (rules as unknown[]).map((item, index) => readRule(item, `rules[${index}]`));
+  }
+  if (Object.hasOwn(data, "timeLimitSeconds")) {
+    const seconds = data["timeLimitSeconds"];
+    if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > 86400) {
+      throw fault("timeLimitSeconds", "must be a whole number from 1 to 86400");
+    }
+    result.timeLimitSeconds = seconds;
+  }
+  if (Object.hasOwn(data, "formats")) {
+    const formats = data["formats"];
+    if (!isObject(formats)) {
+      throw fault("formats", "must be an object");
+    }
+    const map: Record<string, EventFormat> = {};
+    for (const [name, item] of Object.entries(formats)) {
+      if (name === "__proto__") {
+        throw fault("formats", "holds a name that is not allowed");
+      }
+      map[name] = readFormat(item, `formats.${name}`);
+    }
+    result.formats = map;
+  }
+  return result;
+}
+
+/**
+ * Reads the configuration. With no path it gives the values of today. Throws an error that names the
+ * fault and holds no content of the file beyond the name of a field.
+ */
+export function readConfiguration(path: string | undefined): Configuration {
+  if (path === undefined) {
+    return defaultConfiguration();
+  }
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    throw new Error("ONEKNOCK_CONFIG_FILE names a file that cannot be read");
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("the configuration file is wrong: it is no JSON");
+  }
+  return parseConfiguration(data);
+}

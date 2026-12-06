@@ -1,4 +1,4 @@
-// The first rule, as data, until the configuration exists. The core holds no rule.
+// The first rule, as data, the default of the configuration, which the file of a team can replace. The core holds no rule.
 
 import type { Rule } from "./core/rule.ts";
 

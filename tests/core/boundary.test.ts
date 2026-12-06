@@ -36,7 +36,7 @@ function staysInCore(file: string, source: string): boolean {
   return target !== "" && !target.startsWith(`..${sep}`) && target !== "..";
 }
 
-// intents/urgent-event-knock.md, check 8
+// intents/urgent-event-knock.md, check 8; intents/work-item-98.md, check 8
 test("the core imports no file outside the core", () => {
   const files = coreFiles();
   expect(files.length).toBeGreaterThan(0);
@@ -50,7 +50,7 @@ test("the core imports no file outside the core", () => {
   expect(outside).toEqual([]);
 });
 
-// intents/urgent-event-knock.md, check 9
+// intents/urgent-event-knock.md, check 9; intents/work-item-98.md, check 9
 test("the core holds no term of the on-call use case", () => {
   const files = coreFiles();
   expect(files.length).toBeGreaterThan(0);

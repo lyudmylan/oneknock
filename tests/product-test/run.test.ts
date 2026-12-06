@@ -461,3 +461,42 @@ test("the command passes on the scenarios of the repository", { timeout: 60_000 
   expect(lines).toHaveLength(files.length);
   expect(lines.every((line) => line.includes("passed"))).toBe(true);
 });
+
+// intents/work-item-98.md, check 7
+test("a scenario with a configuration starts the process with that configuration", async () => {
+  const source = `
+import { createServer } from "node:http";
+import { appendFileSync, readFileSync } from "node:fs";
+const file = process.env.ONEKNOCK_CONFIG_FILE;
+const server = createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    appendFileSync(process.env.ONEKNOCK_RECORD_FILE, JSON.stringify({
+      level: "quiet message", identity: file === undefined ? "none" : readFileSync(file, "utf8"), startTime: "s", rule: "r",
+    }) + "\\n");
+    res.writeHead(200); res.end("{}");
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("oneknock listens on http://127.0.0.1:" + server.address().port);
+});
+process.on("SIGTERM", () => process.exit(0));
+`;
+  const command = await scriptCommand("config.mjs", source);
+  const configuration = { timeLimitSeconds: 7 };
+  const dir = await scenarioFolder([
+    {
+      name: "with a configuration",
+      configuration,
+      events: [event("a", false)],
+      messages: [{ level: "quiet message", identity: JSON.stringify(configuration), startTime: "s", rule: "r" }],
+    } as Scenario,
+    {
+      name: "without a configuration",
+      events: [event("a", false)],
+      messages: [{ level: "quiet message", identity: "none", startTime: "s", rule: "r" }],
+    } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir, { command }));
+  expect(results.map((result) => result.reason)).toEqual([undefined, undefined]);
+});

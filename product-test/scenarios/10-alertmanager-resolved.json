@@ -1,7 +1,7 @@
 {
   "name": "a resolved alert closes its event, and the time limit gives no knock",
   "path": "/events/alertmanager",
-  "settings": { "ONEKNOCK_TIME_LIMIT_SECONDS": "1" },
+  "configuration": { "timeLimitSeconds": 1 },
   "waitMs": 3000,
   "events": [
     {
