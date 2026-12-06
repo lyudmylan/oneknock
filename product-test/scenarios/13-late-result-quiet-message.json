@@ -1,6 +1,6 @@
 {
   "name": "a result after the knock of the time limit gets a quiet message",
-  "settings": { "ONEKNOCK_TIME_LIMIT_SECONDS": "1" },
+  "configuration": { "timeLimitSeconds": 1 },
   "steps": [
     {
       "path": "/events",

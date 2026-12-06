@@ -1,0 +1,52 @@
+{
+  "name": "a configuration that marks the label priority with the value page as urgent changes which alert gets a knock",
+  "configuration": {
+    "rules": [
+      { "name": "a paged alert gets a knock", "when": { "value": "urgent", "equals": true }, "action": "knock" }
+    ],
+    "formats": {
+      "alertmanager": { "kind": "alertmanager", "options": { "urgentLabel": "priority", "urgentValue": "page" } }
+    }
+  },
+  "path": "/events/alertmanager",
+  "events": [
+    {
+      "version": "4",
+      "groupKey": "{}:{alertname=\"Down\"}",
+      "status": "firing",
+      "receiver": "oneknock",
+      "groupLabels": { "alertname": "Down" },
+      "commonLabels": {},
+      "commonAnnotations": {},
+      "externalURL": "http://alertmanager.example.invalid",
+      "alerts": [
+        {
+          "status": "firing",
+          "labels": { "alertname": "Down", "priority": "page" },
+          "annotations": {},
+          "startsAt": "2026-11-20T08:00:00Z",
+          "endsAt": "0001-01-01T00:00:00Z",
+          "generatorURL": "http://prometheus.example.invalid/graph",
+          "fingerprint": "3f1c9a7b2d4e5f60"
+        },
+        {
+          "status": "firing",
+          "labels": { "alertname": "Slow", "severity": "critical" },
+          "annotations": {},
+          "startsAt": "2026-11-20T08:01:00Z",
+          "endsAt": "0001-01-01T00:00:00Z",
+          "generatorURL": "http://prometheus.example.invalid/graph",
+          "fingerprint": "8a2b4c6d1e3f5a70"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "3f1c9a7b2d4e5f60",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "a paged alert gets a knock"
+    }
+  ]
+}

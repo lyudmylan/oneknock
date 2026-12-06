@@ -4,7 +4,8 @@ export interface Settings {
   recordFile: string;
   port: number;
   host: string;
-  timeLimitSeconds: number;
+  /** The path of the configuration file of the team; without it the configuration holds the values of today. */
+  configFile: string | undefined;
   /** The limit of the wait for a running check at the stop, in milliseconds. */
   stopWaitMs: number;
   /** The tokens that oneknock knows. Each one belongs to the first team. */
@@ -27,16 +28,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
       throw new Error(`ONEKNOCK_PORT is not a port: ${portText}`);
     }
   }
-  const limitText = env["ONEKNOCK_TIME_LIMIT_SECONDS"];
-  let timeLimitSeconds = 600;
-  if (limitText !== undefined && limitText !== "") {
-    timeLimitSeconds = /^[0-9]+$/.test(limitText) ? Number(limitText) : Number.NaN;
-    if (!Number.isInteger(timeLimitSeconds) || timeLimitSeconds < 1 || timeLimitSeconds > 86400) {
-      throw new Error(
-        `ONEKNOCK_TIME_LIMIT_SECONDS is not a number of seconds from 1 to 86400: ${limitText}`,
-      );
-    }
-  }
+  const configFile = env["ONEKNOCK_CONFIG_FILE"];
   const waitText = env["ONEKNOCK_STOP_WAIT_MS"];
   let stopWaitMs = 5000;
   if (waitText !== undefined && waitText !== "") {
@@ -51,7 +43,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     recordFile,
     port,
     host: host === undefined || host === "" ? "127.0.0.1" : host,
-    timeLimitSeconds,
+    configFile: configFile === undefined || configFile === "" ? undefined : configFile,
     stopWaitMs,
     tokens,
   };

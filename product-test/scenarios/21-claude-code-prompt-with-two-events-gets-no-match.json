@@ -1,6 +1,6 @@
 {
   "name": "a prompt that holds the identities of two open events gets no match, and the time limit knocks for both",
-  "settings": { "ONEKNOCK_TIME_LIMIT_SECONDS": "1" },
+  "configuration": { "timeLimitSeconds": 1 },
   "waitMs": 3000,
   "steps": [
     {

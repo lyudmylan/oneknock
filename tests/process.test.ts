@@ -1,6 +1,6 @@
 // oneknock as a process: `node src/main.ts`.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -108,6 +108,8 @@ test("oneknock does not start without a token", () => {
 test("the stop waits for a check that still runs and ends at the limit", async () => {
   const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
   const recordFile = join(folder, "messages.jsonl");
+  const configFile = join(folder, "configuration.json");
+  await writeFile(configFile, JSON.stringify({ timeLimitSeconds: 1 }), "utf8");
   // The preload makes the write of the first knock end never, so its check keeps running.
   const LIMIT_MS = 1500;
   const child = spawn("node", ["--import", "./tests/slow-record-write.ts", "src/main.ts"], {
@@ -117,7 +119,7 @@ test("the stop waits for a check that still runs and ends at the limit", async (
       ONEKNOCK_RECORD_FILE: recordFile,
       ONEKNOCK_PORT: "0",
       ONEKNOCK_TOKENS: TOKEN,
-      ONEKNOCK_TIME_LIMIT_SECONDS: "1",
+      ONEKNOCK_CONFIG_FILE: configFile,
       ONEKNOCK_STOP_WAIT_MS: String(LIMIT_MS),
     },
   });
@@ -164,6 +166,93 @@ test("the stop waits for a check that still runs and ends at the limit", async (
     const waited = Date.now() - started;
     expect(waited).toBeGreaterThanOrEqual(LIMIT_MS - 100);
     expect(waited).toBeLessThan(LIMIT_MS + 3000);
+  } finally {
+    child.kill("SIGKILL");
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 30000);
+
+// intents/work-item-98.md, check 5
+test("oneknock does not start with a configuration file that is missing or wrong", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  try {
+    const wrong = join(folder, "wrong.json");
+    await writeFile(wrong, JSON.stringify({ timeLimitSeconds: 0 }), "utf8");
+    const broken = join(folder, "broken.json");
+    await writeFile(broken, `{ ${TOKEN}`, "utf8");
+    for (const file of [join(folder, "missing.json"), wrong, broken]) {
+      const result = spawnSync("node", ["src/main.ts"], {
+        cwd: root,
+        env: {
+          ...process.env,
+          ONEKNOCK_RECORD_FILE: join(folder, "messages.jsonl"),
+          ONEKNOCK_TOKENS: TOKEN,
+          ONEKNOCK_CONFIG_FILE: file,
+        },
+        encoding: "utf8",
+        timeout: SPAWN_TIMEOUT_MS,
+      });
+      expect(result.status).toBe(1);
+      const output = result.stdout + result.stderr;
+      expect(output.trim().split("\n")).toHaveLength(1);
+      expect(output).not.toContain(TOKEN);
+    }
+    const named = spawnSync("node", ["src/main.ts"], {
+      cwd: root,
+      env: {
+        ...process.env,
+        ONEKNOCK_RECORD_FILE: join(folder, "messages.jsonl"),
+        ONEKNOCK_TOKENS: TOKEN,
+        ONEKNOCK_CONFIG_FILE: wrong,
+      },
+      encoding: "utf8",
+      timeout: SPAWN_TIMEOUT_MS,
+    });
+    expect(named.stderr).toContain("timeLimitSeconds");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+// intents/work-item-98.md, check 6
+test("the time limit comes from the configuration file", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  const recordFile = join(folder, "messages.jsonl");
+  const configFile = join(folder, "configuration.json");
+  await writeFile(configFile, JSON.stringify({ timeLimitSeconds: 1 }), "utf8");
+  const child = spawn("node", ["src/main.ts"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      ONEKNOCK_RECORD_FILE: recordFile,
+      ONEKNOCK_PORT: "0",
+      ONEKNOCK_TOKENS: TOKEN,
+      ONEKNOCK_CONFIG_FILE: configFile,
+    },
+  });
+  try {
+    const address = await new Promise<string>((resolve, reject) => {
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+        const found = /(http:\/\/\S+)\s*$/m.exec(output);
+        if (found?.[1] !== undefined) {
+          resolve(found[1]);
+        }
+      });
+      child.on("error", reject);
+      child.on("exit", () => reject(new Error(`the process ended early: ${output}`)));
+    });
+    const response = await fetch(`${address}/events`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ state: "open", identity: "event-1", startTime: "2026-11-20T08:00:00Z", urgent: false }),
+    });
+    expect(response.status).toBe(200);
+    expect(await readMessages(recordFile)).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const messages = await readMessages(recordFile);
+    expect(messages.map((message) => message.level)).toEqual(["knock"]);
   } finally {
     child.kill("SIGKILL");
     await rm(folder, { recursive: true, force: true });

@@ -82,5 +82,6 @@ process. An agent on Claude Code connects with configuration only: a team adds f
 settings of Claude Code (see the README), and oneknock gets the steps and the result of each run at
 `POST /claude-code`. The agent does not change, and the answer of oneknock never changes its run. Each call to the endpoint carries a token, and a call with no valid token gets 401 and starts
 nothing. The tokens come from a setting of the process, all of them for the first team, and no token
-stands in the repository. [`architecture.md`](architecture.md) says how oneknock
+stands in the repository. The rules, the time limit and the event formats of a team are one JSON
+configuration file that oneknock reads at its start (see the README). [`architecture.md`](architecture.md) says how oneknock
 is built.

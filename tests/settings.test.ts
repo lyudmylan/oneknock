@@ -13,21 +13,20 @@ test("the settings have their defaults", () => {
     recordFile: "messages.jsonl",
     port: 8080,
     host: "127.0.0.1",
-    timeLimitSeconds: 600,
+    configFile: undefined,
     stopWaitMs: 5000,
     tokens: [TOKEN],
   });
 });
 
-// intents/time-limit-knock.md, check 11
-test("the time limit is a number of seconds from 1 to 86400", () => {
-  const read = (value?: string) => readSettings({ ...base, ONEKNOCK_TIME_LIMIT_SECONDS: value }).timeLimitSeconds;
-  expect(read()).toBe(600);
-  expect(read("90")).toBe(90);
-  expect(read("86400")).toBe(86400);
-  for (const text of ["0", "86401", "1.5", "-5", "abc"]) {
-    expect(() => read(text)).toThrow("ONEKNOCK_TIME_LIMIT_SECONDS");
-  }
+// intents/work-item-98.md, check 4
+test("the settings read the name of the configuration file", () => {
+  expect(readSettings({ ...base, ONEKNOCK_CONFIG_FILE: "team.json" }).configFile).toBe("team.json");
+  expect(readSettings({ ...base, ONEKNOCK_CONFIG_FILE: "" }).configFile).toBeUndefined();
+  expect(readSettings(base).configFile).toBeUndefined();
+  // The time limit is no setting of the process any more.
+  const settings = readSettings({ ...base, ONEKNOCK_TIME_LIMIT_SECONDS: "abc" });
+  expect(settings).not.toHaveProperty("timeLimitSeconds");
 });
 
 test("the settings read the port and the host", () => {

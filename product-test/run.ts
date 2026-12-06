@@ -4,7 +4,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -24,6 +24,8 @@ export interface Scenario {
   messages: Message[];
   /** Names and values that the runner adds to the environment of the process of this scenario. */
   settings?: Record<string, string>;
+  /** The configuration file of this scenario, as data. The runner writes it as JSON and names it in `ONEKNOCK_CONFIG_FILE`. */
+  configuration?: unknown;
   /** The runner waits this number of milliseconds after the last event, and then it reads the messages. */
   waitMs?: number;
   /** The address of the calls of this scenario. Without it the address is `/events`. */
@@ -142,10 +144,16 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
   const hasToken = Object.hasOwn(scenario, "token");
   const sentToken = hasToken ? scenario.token : runnerToken;
   const expectedStatus = hasToken ? 401 : 200;
+  const configEnv: Record<string, string> = {};
+  if (Object.hasOwn(scenario, "configuration")) {
+    const configFile = join(folder, "configuration.json");
+    await writeFile(configFile, JSON.stringify(scenario.configuration), "utf8");
+    configEnv["ONEKNOCK_CONFIG_FILE"] = configFile;
+  }
   const [program, ...args] = options.command;
   const child = spawn(program as string, args, {
     cwd: options.cwd,
-    env: { ...process.env, ...scenario.settings, ONEKNOCK_RECORD_FILE: recordFile,
+    env: { ...process.env, ...scenario.settings, ...configEnv, ONEKNOCK_RECORD_FILE: recordFile,
       ONEKNOCK_PORT: "0",
       ONEKNOCK_TOKENS: runnerToken,
     },
