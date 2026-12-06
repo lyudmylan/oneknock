@@ -41,10 +41,10 @@ Each check proves one sentence of the goal or of the scope.
    command: `node -e "import('@anthropic-ai/sdk').then(m => process.exit(typeof m.default === 'function' && typeof m.default.APIError === 'function' ? 0 : 1))"`
 6. No file under `src/` uses the package, with each form of an import and each kind of quote.
    command: `sh -c 'test -d src && ! grep -rqE "(from|import|import\(|require\()[ ]*.@anthropic-ai/sdk[^a-zA-Z0-9_-]" src'`
-7. The row "Model" of the architecture document names the package and the choice.
-   command: `grep -qE '^\| Model \|.*Choice:.*@anthropic-ai/sdk' docs/architecture.md`
+7. The row "Model" of the architecture document names the package, the choice and its reason.
+   command: `grep -qE '^\| Model \|.*Choice:.*@anthropic-ai/sdk.*Reason:' docs/architecture.md`
 
 ## Manual checks
 
-8. The two reviewers post their reports on the change request of this work item.
+8. The intent reviewer and the code reviewer post their reports on the change request of this work item.
    who: the leader reads that both reports are there. Not automatic: the reviewers work with the model.
