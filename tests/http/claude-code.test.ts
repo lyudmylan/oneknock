@@ -7,10 +7,11 @@ import { afterEach, expect, test } from "vitest";
 
 import type { Channel, Message } from "../../src/core/channel.ts";
 import { judgeTimeLimit } from "../../src/core/time-limit.ts";
-import { urgentGetsKnock } from "../../src/first-rule.ts";
+import { defaultConfiguration } from "../../src/configuration.ts";
 import { createEndpoint } from "../../src/http/endpoint.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
 
+const urgentGetsKnock = defaultConfiguration().rules[0]!;
 const TOKEN = "test-token-000001";
 const START = "2026-11-20T08:00:00Z";
 const servers: Server[] = [];

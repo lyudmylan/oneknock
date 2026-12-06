@@ -10,12 +10,13 @@ import type { Channel, Message } from "../../src/core/channel.ts";
 import type { Event } from "../../src/core/event.ts";
 import { alertmanagerFormat } from "../../src/format/alertmanager.ts";
 import { checkEvent, createEndpoint, type EndpointOptions } from "../../src/http/endpoint.ts";
-import { urgentGetsKnock } from "../../src/first-rule.ts";
+import { defaultConfiguration } from "../../src/configuration.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
 
 const servers: Server[] = [];
 
 // Tokens for the tests only: each one is at least 16 characters long and belongs to no process.
+const urgentGetsKnock = defaultConfiguration().rules[0]!;
 const TOKEN = "test-token-000001";
 const TOKEN_2 = "test-token-000002";
 const TOKENS = [TOKEN, TOKEN_2];
