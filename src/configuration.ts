@@ -2,10 +2,9 @@
 // The core reads no file; it gets the result of this module as data.
 
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import type { Action, EventValue, Rule } from "./core/rule.ts";
-import { firstFormats } from "./first-format.ts";
-import { urgentGetsKnock } from "./first-rule.ts";
 import { alertmanagerFormat } from "./format/alertmanager.ts";
 import type { EventFormat } from "./format/event-format.ts";
 
@@ -17,9 +16,15 @@ export interface Configuration {
   formats: Record<string, EventFormat>;
 }
 
-/** The values of today, which hold when no file is named. */
+/** The default file of the on-call use case, by a path from the location of this module. */
+export const DEFAULT_CONFIGURATION_FILE = fileURLToPath(new URL("../on-call/configuration.json", import.meta.url));
+
+/**
+ * The default configuration: the content of the default file, read and checked with the check of the file
+ * of a team. Each call gives a new copy, so a change of one copy does not change the default.
+ */
 export function defaultConfiguration(): Configuration {
-  return { rules: [urgentGetsKnock], timeLimitSeconds: 600, formats: { ...firstFormats } };
+  return checkConfiguration(readJson(DEFAULT_CONFIGURATION_FILE), undefined);
 }
 
 const EVENT_VALUES: Record<EventValue, true> = { state: true, identity: true, startTime: true, urgent: true };
@@ -97,13 +102,23 @@ function readFormat(item: unknown, field: string): EventFormat {
   });
 }
 
-/** Checks the parsed file. A field that the file leaves out keeps the value of today. */
-export function parseConfiguration(data: unknown): Configuration {
+/**
+ * Checks the parsed file. A field that the file leaves out keeps the value of the base, which is the default
+ * file. The default file itself is checked with no base, and then it must hold each field.
+ */
+export function checkConfiguration(data: unknown, base: Configuration | undefined): Configuration {
   if (!isObject(data)) {
     throw fault("the file", "must hold one JSON object");
   }
   onlyKeys(data, ["rules", "timeLimitSeconds", "formats"], "");
-  const result = defaultConfiguration();
+  if (base === undefined) {
+    for (const field of ["rules", "timeLimitSeconds", "formats"]) {
+      if (!Object.hasOwn(data, field)) {
+        throw fault(field, "is missing from the default file");
+      }
+    }
+  }
+  const result: Configuration = base ?? { rules: [], timeLimitSeconds: 0, formats: {} };
   if (Object.hasOwn(data, "rules")) {
     const rules = data["rules"];
     if (!Array.isArray(rules)) {
@@ -135,25 +150,32 @@ export function parseConfiguration(data: unknown): Configuration {
   return result;
 }
 
-/**
- * Reads the configuration. With no path it gives the values of today. Throws an error that names the
- * fault and holds no content of the file beyond the name of a field.
- */
-export function readConfiguration(path: string | undefined): Configuration {
-  if (path === undefined) {
-    return defaultConfiguration();
-  }
+/** Checks the parsed file of a team. A field that it leaves out keeps the value of the default file. */
+export function parseConfiguration(data: unknown): Configuration {
+  return checkConfiguration(data, defaultConfiguration());
+}
+
+function readJson(path: string): unknown {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch {
     throw new Error("ONEKNOCK_CONFIG_FILE names a file that cannot be read");
   }
-  let data: unknown;
   try {
-    data = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     throw new Error("the configuration file is wrong: it is no JSON");
   }
-  return parseConfiguration(data);
+}
+
+/**
+ * Reads the configuration. With no path it gives a copy of the default file. Throws an error that names the
+ * fault and holds no content of the file beyond the name of a field.
+ */
+export function readConfiguration(path: string | undefined): Configuration {
+  if (path === undefined) {
+    return defaultConfiguration();
+  }
+  return parseConfiguration(readJson(path));
 }

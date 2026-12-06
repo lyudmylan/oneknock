@@ -21,11 +21,13 @@ service with seeded defects, and the repository publishes both counts as they ar
 
 ## Configure a team
 
-The rules, the time limit and the event formats of a team are one JSON file. Set `ONEKNOCK_CONFIG_FILE` to its
-path, and oneknock reads it at its start; a change of the file needs a restart. A field that the file leaves
-out keeps its default, and with no file named oneknock starts with the defaults. A missing or wrong file ends
+The rules, the time limit and the event formats of a team are one JSON file. The on-call use case holds the
+defaults in [`on-call/configuration.json`](on-call/configuration.json), and a team starts from a copy of it:
+copy that file, change the copy, and name the copy in `ONEKNOCK_CONFIG_FILE`. oneknock reads it at its
+start; a change of the file needs a restart. A field that the file leaves out keeps its value from the default
+file, and with no file named oneknock starts with the default file. A missing or wrong file ends
 the process with the exit code 1 and one error. The tokens, the port, the host and the record file stay
-settings of the process, and no token stands in this file.
+settings of the process, and no token stands in this file. The default file reads:
 
 ```json
 {

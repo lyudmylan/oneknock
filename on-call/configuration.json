@@ -1,0 +1,9 @@
+{
+  "rules": [
+    { "name": "an urgent event gets a knock", "when": { "value": "urgent", "equals": true }, "action": "knock" }
+  ],
+  "timeLimitSeconds": 600,
+  "formats": {
+    "alertmanager": { "kind": "alertmanager", "options": { "urgentLabel": "severity", "urgentValue": "critical" } }
+  }
+}

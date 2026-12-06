@@ -1,0 +1,76 @@
+// The on-call use case holds the defaults. intents/work-item-99.md, checks 4, 6 and 7.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { expect, test } from "vitest";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const srcFolder = join(root, "src");
+
+function sourceFiles(): string[] {
+  return readdirSync(srcFolder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+    .map((entry) => join(entry.parentPath, entry.name));
+}
+
+// The values of the on-call use case, which only the default file holds.
+const values: [string, RegExp][] = [
+  ["the name of the rule", /an urgent event gets a knock/i],
+  ["the label", /severity/i],
+  ["the value", /critical/i],
+  ["the time limit", /\b600\b/],
+];
+
+test("no file under src holds a value of the on-call use case", () => {
+  expect(existsSync(join(srcFolder, "first-rule.ts"))).toBe(false);
+  expect(existsSync(join(srcFolder, "first-format.ts"))).toBe(false);
+  const files = sourceFiles();
+  // A search that reads no file is a broken check.
+  expect(files.length).toBeGreaterThan(0);
+  const found = files.flatMap((file) => {
+    const text = readFileSync(file, "utf8");
+    return values.filter(([, pattern]) => pattern.test(text)).map(([name]) => `${relative(root, file)}: ${name}`);
+  });
+  expect(found).toEqual([]);
+});
+
+test("the folder of the on-call use case holds the default configuration file", () => {
+  const path = join(root, "on-call", "configuration.json");
+  expect(existsSync(path)).toBe(true);
+  const file = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  expect(file["rules"]).toEqual([
+    { name: "an urgent event gets a knock", when: { value: "urgent", equals: true }, action: "knock" },
+  ]);
+  expect(file["formats"]).toEqual({
+    alertmanager: { kind: "alertmanager", options: { urgentLabel: "severity", urgentValue: "critical" } },
+  });
+  expect(file["timeLimitSeconds"]).toBe(600);
+});
+
+test("the README tells a team to copy the default file", () => {
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  const start = readme.indexOf("## Configure a team");
+  expect(start).toBeGreaterThanOrEqual(0);
+  const next = readme.indexOf("\n## ", start + 1);
+  const section = readme.slice(start, next === -1 ? undefined : next);
+  expect(section).toContain("on-call/configuration.json");
+  expect(section).toMatch(/copy/i);
+  expect(section).toMatch(/change the copy/i);
+  expect(section).toContain("ONEKNOCK_CONFIG_FILE");
+});
+
+test("the documents name the default file of the on-call use case", () => {
+  const file = "on-call/configuration.json";
+  const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
+  const lines = architecture.split("\n");
+  for (const start of ["| Start of the process |", "| Event format |"]) {
+    const row = lines.find((line) => line.startsWith(start));
+    expect(row).toBeDefined();
+    expect(row).toContain(file);
+  }
+  const paragraph = architecture.split(/\n\s*\n/).find((block) => block.includes("is a set of defaults for them"));
+  expect(paragraph).toBeDefined();
+  expect(paragraph).toContain(file);
+  expect(readFileSync(join(root, "docs", "product.md"), "utf8")).toContain(file);
+});

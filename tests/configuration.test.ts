@@ -5,9 +5,12 @@ import { join } from "node:path";
 
 import { expect, test } from "vitest";
 
-import { defaultConfiguration, readConfiguration } from "../src/configuration.ts";
-import { firstFormats } from "../src/first-format.ts";
-import { urgentGetsKnock } from "../src/first-rule.ts";
+import { readFileSync } from "node:fs";
+
+import { DEFAULT_CONFIGURATION_FILE, checkConfiguration, defaultConfiguration, readConfiguration } from "../src/configuration.ts";
+
+const defaultFile = (): { rules: unknown[]; timeLimitSeconds: number; formats: Record<string, unknown> } =>
+  JSON.parse(readFileSync(DEFAULT_CONFIGURATION_FILE, "utf8"));
 
 async function withFile<T>(content: string, use: (path: string) => T): Promise<T> {
   const folder = await mkdtemp(join(tmpdir(), "oneknock-configuration-"));
@@ -46,11 +49,14 @@ test("a valid file gives the rules, the time limit and the formats", async () =>
     throw new Error("the format did not read the call");
   }
   expect(result.events.map((event) => event.urgent)).toEqual([true, false]);
-  // A field that the file leaves out keeps the value of today.
+});
+
+// intents/work-item-99.md, check 3
+test("a field that the file leaves out keeps the value of the default file", async () => {
   const partial = await withFile('{"timeLimitSeconds": 1}', (path) => readConfiguration(path));
   expect(partial.timeLimitSeconds).toBe(1);
-  expect(partial.rules).toEqual([urgentGetsKnock]);
-  expect(Object.keys(partial.formats)).toEqual(Object.keys(firstFormats));
+  expect(partial.rules).toEqual(defaultFile().rules);
+  expect(Object.keys(partial.formats)).toEqual(Object.keys(defaultFile().formats));
 });
 
 test("a missing file, a file that is no JSON, and a wrong value are refused", async () => {
@@ -94,10 +100,41 @@ test("a missing file, a file that is no JSON, and a wrong value are refused", as
   }
 });
 
-test("with no file named the configuration holds the values of today", () => {
-  const configuration = readConfiguration(undefined);
-  expect(configuration.rules).toEqual([urgentGetsKnock]);
+// intents/work-item-99.md, check 1
+test("the default file of the on-call use case passes the check of the configuration", () => {
+  const configuration = checkConfiguration(defaultFile(), undefined);
+  expect(configuration.rules).toEqual([
+    { name: "an urgent event gets a knock", when: { value: "urgent", equals: true }, action: "knock" },
+  ]);
   expect(configuration.timeLimitSeconds).toBe(600);
-  expect(configuration.formats).toEqual(firstFormats);
-  expect(defaultConfiguration().formats).not.toBe(firstFormats);
+  expect(Object.keys(configuration.formats)).toEqual(["alertmanager"]);
+  const alert = (severity: string, fingerprint: string): Record<string, unknown> => ({
+    status: "firing",
+    labels: { severity },
+    startsAt: "2026-11-20T08:00:00Z",
+    fingerprint,
+  });
+  const result = configuration.formats["alertmanager"]?.read({
+    version: "4",
+    alerts: [alert("critical", "a"), alert("warning", "b")],
+  });
+  if (result === undefined || "reason" in result) {
+    throw new Error("the format did not read the call");
+  }
+  expect(result.events.map((event) => event.urgent)).toEqual([true, false]);
+  // The default file itself must hold each field.
+  expect(() => checkConfiguration({}, undefined)).toThrow("default file");
+});
+
+// intents/work-item-99.md, check 2
+test("with no file named the configuration is a copy of the default file", () => {
+  const configuration = readConfiguration(undefined);
+  expect(configuration.rules).toEqual(defaultFile().rules);
+  expect(configuration.timeLimitSeconds).toBe(defaultFile().timeLimitSeconds);
+  expect(Object.keys(configuration.formats)).toEqual(Object.keys(defaultFile().formats));
+  // A team changes its copy; the default does not change.
+  configuration.rules.length = 0;
+  configuration.timeLimitSeconds = 1;
+  expect(defaultConfiguration().rules).toEqual(defaultFile().rules);
+  expect(defaultConfiguration().timeLimitSeconds).toBe(600);
 });

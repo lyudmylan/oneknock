@@ -72,7 +72,10 @@ minutes. A second use case comes later.
   limit and at the result with rules. It keeps the steps of the agent for each event, and a knock that
   comes from a result, or from the time limit, holds them. The rest is not built yet.
 - The on-call use case holds the default rules, the default model with its instruction and its
-  threshold, the template of alert rules, the lab scenarios and the results. It is not built yet.
+  threshold, the template of alert rules, the lab scenarios and the results. Today it holds one thing: the
+  default configuration file `on-call/configuration.json`, with the rule "an urgent event gets a knock",
+  the format of Alertmanager and the time limit. A team copies the file and changes the copy. The rest is
+  not built yet.
 - The setup agent and the knowledge agent connect the stack of a team and write the knowledge. They
   are not built yet.
 
@@ -83,5 +86,6 @@ settings of Claude Code (see the README), and oneknock gets the steps and the re
 `POST /claude-code`. The agent does not change, and the answer of oneknock never changes its run. Each call to the endpoint carries a token, and a call with no valid token gets 401 and starts
 nothing. The tokens come from a setting of the process, all of them for the first team, and no token
 stands in the repository. The rules, the time limit and the event formats of a team are one JSON
-configuration file that oneknock reads at its start (see the README). [`architecture.md`](architecture.md) says how oneknock
+configuration file that oneknock reads at its start; with no file named it reads the default file of the
+on-call use case (see the README). [`architecture.md`](architecture.md) says how oneknock
 is built.
