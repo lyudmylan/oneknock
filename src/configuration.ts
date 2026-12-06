@@ -121,7 +121,7 @@ function readModel(item: unknown, field: string): ModelSetting {
   }
   onlyKeys(options, ["file"], `${field}.options`);
   readText(options["file"], `${field}.options.file`);
-  readText(item["instruction"], `${field}.instruction`);
+  const instruction = readText(item["instruction"], `${field}.instruction`);
   const threshold = item["threshold"];
   if (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
     throw fault(`${field}.threshold`, "must be a number from 0 to 1");
@@ -136,7 +136,7 @@ function readModel(item: unknown, field: string): ModelSetting {
   } catch (error) {
     throw fault(`${field}.options.file`, `names a file that the model cannot use (${error instanceof Error ? error.message : "error"})`);
   }
-  return { model, threshold, timeLimitMs: limit };
+  return { model, instruction, threshold, timeLimitMs: limit };
 }
 
 /**

@@ -8,7 +8,7 @@ For a result that no rule decides, a model returns a confidence number that a pe
 
 ## In scope
 
-- An interface for a model, outside the core, in `src/model/`. Its input is the event and the text of the result. Its output is a confidence number from 0 to 1, the full output of the model, and the cost of the call, or a failure with its reason. The core holds the interface and calls it, and holds no term of one model.
+- An interface for a model, in `src/core/model.ts`, with the kinds of model in `src/model/`. Its input is the event and the text of the result. Its output is a confidence number from 0 to 1, the full output of the model, and the cost of the call, or a failure with its reason. The core holds the interface and calls it, imports nothing outside itself, and holds no term of one kind of model.
 - One new setting in the configuration file, `model`, which holds the kind of the model, its options, its instruction, its threshold (0 to 1) and the time limit of one call in milliseconds, together, because a threshold is valid for one model only. `src/configuration.ts` checks it with the same check as the rest of the file; a wrong or unknown field ends the process with the exit code 1 and an error that names the field. The default file `on-call/configuration.json` holds no model: the lab chooses the default.
 - The judgement at the result in `src/core/result.ts`: the rules decide first, as today, and a result that is marked as inconclusive keeps its knock. For a result that no rule decides, oneknock calls the model. A number at the threshold or above gives a knock; a number below it gives a quiet message whose reason names the number and the threshold.
 - A failure of the model gives a knock, with the evidence and the reason: an error, a call that passes its time limit, or an output with no number (also a number outside 0 to 1). With no judgement of a model, oneknock knocks.
@@ -54,13 +54,15 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/configuration.test.ts::the model setting is checked with its threshold and its time limit`
 8. A `Stop` of Claude Code with a text that no rule decides is judged by the model.
    test: `tests/http/claude-code.test.ts::a stop of a run is judged by the model because the agent marks nothing`
-9. The core holds no term of a kind of model and reads no file.
-   test: `tests/core/boundary.test.ts::the core holds no term of the on-call use case`
-10. The product test shows the three scenarios: a number above the threshold gives a knock, a number below it gives a quiet message, and a failure of the model gives a knock; the other scenarios keep their answers.
+9. The core holds no term of a kind of model: no file in `src/core` contains a kind name from `src/model/index.ts`.
+   test: `tests/core/boundary.test.ts::the core holds no term of a kind of model`
+10. The product test shows the three scenarios: a number above the threshold gives a knock, a number below it gives a quiet message, and a failure of the model gives a knock; the other scenarios keep their answers. The new scenarios are 23 to 25 in `product-test/scenarios/`.
     command: `node product-test/run.ts`
 11. The documents drop "until the judgement of the model exists" and name the model setting.
     test: `tests/on-call/defaults.test.ts::the documents name the model setting of the configuration`
-12. The quality gate and the contract checks pass, with the documents changed.
+12. The core reads no file: it imports nothing outside the core, and so not `node:fs` either.
+    test: `tests/core/boundary.test.ts::the core imports no file outside the core`
+13. The quality gate and the contract checks pass, with the documents changed.
     command: `charter-check all charter.toml`
 
 ## Manual checks

@@ -312,6 +312,7 @@ test("a knock from a result and a knock at the time limit hold steps", async () 
 // intents/work-item-100.md, checks 1 to 5
 const setting = (judge: Model["judge"], threshold = 0.7, timeLimitMs = 1000): ModelSetting => ({
   model: { judge },
+  instruction: "Judge whether a person is needed.",
   threshold,
   timeLimitMs,
 });

@@ -22,6 +22,8 @@ export interface Model {
 /** The model of a team with its threshold and the time limit of one call, which are valid for this model only. */
 export interface ModelSetting {
   model: Model;
+  /** The instruction for the model; a kind that calls a real model sends it with the input. */
+  instruction: string;
   /** A number at this value or above gives a knock; a number below it gives a quiet message. */
   threshold: number;
   /** A call that takes longer than this number of milliseconds is a failure. */

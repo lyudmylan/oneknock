@@ -427,6 +427,7 @@ test("a stop of a run is judged by the model because the agent marks nothing", a
   const seen: string[] = [];
   const answers: Record<string, number> = { "event-1": 0.9, "event-2": 0.1 };
   const s = await start({
+    instruction: "Judge whether a person is needed.",
     threshold: 0.5,
     timeLimitMs: 1000,
     model: {

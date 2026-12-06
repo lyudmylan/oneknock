@@ -156,6 +156,7 @@ test("the model setting is checked with its threshold and its time limit", async
       ...values,
     });
     const configuration = await withFile(JSON.stringify({ model: model() }), (path) => readConfiguration(path));
+    expect(configuration.model?.instruction).toBe("Judge whether a person is needed.");
     expect(configuration.model?.threshold).toBe(0.6);
     expect(configuration.model?.timeLimitMs).toBe(2000);
     expect(await configuration.model?.model.judge({ identity: "event-1", startTime: "s", text: "t" })).toMatchObject({
