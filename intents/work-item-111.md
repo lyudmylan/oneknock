@@ -38,7 +38,7 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/core/replay.test.ts::a changed rule gives a new action for a stored judgement`
 2. A stored judgement of the model with a changed threshold gives the action of now from the stored confidence and the new threshold.
    test: `tests/core/replay.test.ts::a changed threshold gives a new action from the stored confidence`
-3. The replay calls no model: a model that fails when it is called is never called.
+3. The replay calls no model: a model that fails when it is called is never called. The test shows the main case; check 9 (the core imports nothing outside the core, so it holds no `Model`) proves that no call can be added.
    test: `tests/core/replay.test.ts::a replay calls no model`
 4. A judgement whose model or whose instruction changed says that it needs a new call and gives no action of now.
    test: `tests/core/replay.test.ts::a changed model or a changed instruction needs a new call and gives no action`
@@ -48,14 +48,14 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/replay.test.ts::a range gives each judgement and the counts at the end`
 7. The command prints the action of then and of now for one judgement named by its identity and start time, and says so when no row matches.
    test: `tests/replay.test.ts::one judgement gives its action of then and its action of now`
-8. The command reads the rows of one team only: the rows of another team on the same database are not replayed or counted.
+8. The command reads the rows of one team only: the rows of another team on the same database are not replayed or counted. The test also shows that the read-only connection of the command refuses a write.
    test: `tests/store/judgement-record.test.ts::a read of the rows by range sees the rows of its team only`
 9. The core imports nothing outside the core, and the quality checks pass.
    command: `pnpm typecheck && pnpm test`
    test: `tests/core/boundary.test.ts::the core imports no file outside the core`
 10. The product test still passes: the replay changes no behaviour of the running product.
     command: `node product-test/run.ts`
-    Scenario: `product-test/scenarios/judgement-record-holds-the-model-row.json` (the row that the replay reads); the replay itself is shown by the tests above.
+    Scenario: `product-test/scenarios/30-judgement-record-holds-the-model-row.json` (the row that the replay reads); the replay itself is shown by the tests above.
 11. The text checks of the contract pass.
     command: `charter-check all charter.toml`
 

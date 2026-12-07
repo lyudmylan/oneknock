@@ -4,7 +4,6 @@ import { expect, test } from "vitest";
 import type { Channel, Message } from "../../src/core/channel.ts";
 import { judgeEvent } from "../../src/core/judge.ts";
 import type { JudgementRow } from "../../src/core/judgement-record.ts";
-import type { Model } from "../../src/core/model.ts";
 import { countOutcomes, replay, type ReplayToday } from "../../src/core/replay.ts";
 import { judgeResult, modelKnockRule } from "../../src/core/result.ts";
 import type { Rule } from "../../src/core/rule.ts";
@@ -80,20 +79,13 @@ test("a changed threshold gives a new action from the stored confidence", () => 
 });
 
 // intents/work-item-111.md, check 3
-test("a replay calls no model", async () => {
-  let calls = 0;
-  const model: Model = {
-    judge: () => {
-      calls += 1;
-      throw new Error("a replay must not call the model");
-    },
-  };
-  // The model exists beside the replay, and the replay has no way to reach it: it takes values only.
+test("a replay calls no model", () => {
+  // The core holds no `Model` (check 9, the boundary test): `replay` takes the row and values of today, and no
+  // function, so a model that fails when called cannot be passed to it.
+  expect(replay.length).toBe(2);
   const today: ReplayToday = { rules: [urgentKnock], model: { ...todayModel, threshold: 0.9 } };
   const outcomes = [replay(base, today), replay(eventRow, today)];
   expect(outcomes.map((outcome) => outcome.verdict)).toEqual(["changed", "kept"]);
-  expect(calls).toBe(0);
-  void model;
 });
 
 // intents/work-item-111.md, check 4
@@ -123,11 +115,6 @@ test("a changed model or a changed instruction needs a new call and gives no act
 
 // intents/work-item-111.md, check 5
 test("a replay sends no message and changes no row", async () => {
-  const channel: Channel = {
-    send: () => {
-      throw new Error("a replay must not send");
-    },
-  } as unknown as Channel;
   // Real judgements fill the record first, through a channel that works.
   const sent: unknown[] = [];
   const working: Channel = {
@@ -152,5 +139,4 @@ test("a replay sends no message and changes no row", async () => {
   expect(await record.rows()).toEqual(before);
   expect(before).toEqual(frozen);
   expect(sent.length).toBe(sentBefore);
-  void channel;
 });
