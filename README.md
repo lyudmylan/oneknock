@@ -41,6 +41,33 @@ settings of the process, and no token stands in this file. The default file read
 }
 ```
 
+## Select Jev as the model
+
+A team selects the service of Jev in the setting `model` of its copy of the configuration file, and gives the API
+key as a setting of the process, never in a file or in the repository:
+
+```sh
+export ONEKNOCK_JEV_API_KEY=<the API key of your account of Jev>
+```
+
+```json
+{
+  "model": {
+    "kind": "jev",
+    "options": { "model": "jev-1.14.0", "url": "https://api.typesafe.ai/v1/systemone", "inputPricePerMillion": 0.042 },
+    "instruction": "<what the model must decide>",
+    "threshold": 0.5,
+    "timeLimitMs": 10000
+  }
+}
+```
+
+Name a version of the model: `jev-latest` moves with each release, and so does your number. In each call the
+identity and the start time of the event, the text of the result, the knowledge, the instruction and the model name
+go to the `url`; the key goes only in the header `Authorization`. The cost of a call is the input tokens that
+the answer reports times `inputPricePerMillion`, divided by one million. A missing or wrong key ends oneknock at
+its start with an error that names the variable. A failed call gives a knock, with no retry.
+
 ## Connect an iPhone
 
 oneknock sends a knock and a quiet message to an iPhone through the app [Bark](https://github.com/Finb/Bark).

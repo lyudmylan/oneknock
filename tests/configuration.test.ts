@@ -362,3 +362,61 @@ test("the ntfy channel kind and the server are checked", async () => {
     expect(await message({ channel }), field).toContain(field);
   }
 });
+
+// intents/work-item-106.md, check 11
+test("the model of the kind jev is checked by its options", async () => {
+  const jev = (options: Record<string, unknown> = {}, values: Record<string, unknown> = {}): Record<string, unknown> => ({
+    kind: "jev",
+    options: { model: "jev-1.14.0", url: "https://jev.example.test/v1/systemone", inputPricePerMillion: 0.042, ...options },
+    instruction: "Judge whether a person is needed.",
+    threshold: 0.6,
+    timeLimitMs: 2000,
+    ...values,
+  });
+  const read = (model: unknown) => withFile(JSON.stringify({ model }), (path) => readConfiguration(path));
+  const message = (model: unknown) =>
+    withFile(JSON.stringify({ model }), (path) => {
+      try {
+        readConfiguration(path);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return "";
+    });
+  const good = await read(jev());
+  expect(good.modelKind).toBe("jev");
+  expect(good.model?.threshold).toBe(0.6);
+  expect(good.model?.timeLimitMs).toBe(2000);
+  expect((await read(jev({ inputPricePerMillion: 0 }))).modelKind).toBe("jev");
+  // The kind stored keeps its option.
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-jev-config-"));
+  try {
+    const file = join(folder, "stored.json");
+    await writeFile(file, "{}", "utf8");
+    const stored = await read({ kind: "stored", options: { file }, instruction: "i", threshold: 0.5, timeLimitMs: 100 });
+    expect(stored.modelKind).toBe("stored");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+  const wrong: [string, unknown][] = [
+    ["model.options.model", jev({ model: "" })],
+    ["model.options.model", jev({ model: undefined })],
+    ["model.options.url", jev({ url: "" })],
+    ["model.options.url", jev({ url: "not an address" })],
+    ["model.options.url", jev({ url: "ftp://jev.example.test" })],
+    ["model.options.url", jev({ url: "https://jev.example.test/?a=1" })],
+    ["model.options.url", jev({ url: "https://jev.example.test/#x" })],
+    ["model.options.url", jev({ url: "https://user:pass@jev.example.test" })],
+    ["model.options.inputPricePerMillion", jev({ inputPricePerMillion: -1 })],
+    ["model.options.inputPricePerMillion", jev({ inputPricePerMillion: "0.042" })],
+    ["model.options.inputPricePerMillion", jev({ inputPricePerMillion: undefined })],
+    ["model.options.file", jev({ file: "x" })],
+    ["model.options.apiKey", jev({ apiKey: "x" })],
+    ["model.threshold", jev({}, { threshold: 2 })],
+    ["model.timeLimitMs", jev({}, { timeLimitMs: 0 })],
+    ["model.instruction", jev({}, { instruction: "" })],
+  ];
+  for (const [field, model] of wrong) {
+    expect(await message(model), field).toContain(field);
+  }
+});

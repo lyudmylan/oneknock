@@ -12,6 +12,7 @@ import { alertmanagerFormat } from "./format/alertmanager.ts";
 import type { EventFormat } from "./format/event-format.ts";
 import { folderKnowledge } from "./knowledge/folder.ts";
 import { buildModel, MODEL_KINDS } from "./model/index.ts";
+import { readJevKey } from "./settings.ts";
 
 /** What the process needs from the file, as data. */
 export interface Configuration {
@@ -21,6 +22,8 @@ export interface Configuration {
   formats: Record<string, EventFormat>;
   /** The model with its threshold and its time limit; absent when the file holds none. */
   model?: ModelSetting;
+  /** The kind of the model; absent when the file holds none. */
+  modelKind?: string;
   /** The source of the knowledge of the team; absent when the file holds none. */
   knowledge?: KnowledgeSource;
   /** The limit of the cost of the model calls per day, in US dollars; absent when the file holds none. */
@@ -133,6 +136,24 @@ function readFormat(item: unknown, field: string): EventFormat {
   });
 }
 
+/** Checks an address of a service: http or https, with no query, no fragment and no credentials. */
+function readAddress(value: unknown, field: string): string {
+  const text = readText(value, field);
+  let address: URL;
+  try {
+    address = new URL(text);
+  } catch {
+    throw fault(field, "must be an address that starts with http:// or https://");
+  }
+  if (address.protocol !== "http:" && address.protocol !== "https:") {
+    throw fault(field, "must be an address that starts with http:// or https://");
+  }
+  if (address.search !== "" || address.hash !== "" || address.username !== "" || address.password !== "") {
+    throw fault(field, "must hold no query, no fragment and no credentials");
+  }
+  return text;
+}
+
 function readChannel(item: unknown, field: string): ChannelSetting {
   if (!isObject(item)) {
     throw fault(field, "must be an object");
@@ -147,23 +168,11 @@ function readChannel(item: unknown, field: string): ChannelSetting {
   }
   onlyKeys(item, ["kind", "server"], field);
   const fallback = kind === "bark" ? DEFAULT_BARK_SERVER : DEFAULT_NTFY_SERVER;
-  const server = Object.hasOwn(item, "server") ? readText(item["server"], `${field}.server`) : fallback;
-  let address: URL;
-  try {
-    address = new URL(server);
-  } catch {
-    throw fault(`${field}.server`, "must be an address that starts with http:// or https://");
-  }
-  if (address.protocol !== "http:" && address.protocol !== "https:") {
-    throw fault(`${field}.server`, "must be an address that starts with http:// or https://");
-  }
-  if (address.search !== "" || address.hash !== "" || address.username !== "" || address.password !== "") {
-    throw fault(`${field}.server`, "must hold no query, no fragment and no credentials");
-  }
+  const server = Object.hasOwn(item, "server") ? readAddress(item["server"], `${field}.server`) : fallback;
   return { kind, server };
 }
 
-function readModel(item: unknown, field: string): ModelSetting {
+function readModel(item: unknown, field: string): { setting: ModelSetting; kind: string } {
   if (!isObject(item)) {
     throw fault(field, "must be an object");
   }
@@ -176,8 +185,18 @@ function readModel(item: unknown, field: string): ModelSetting {
   if (!isObject(options)) {
     throw fault(`${field}.options`, "must be an object");
   }
-  onlyKeys(options, ["file"], `${field}.options`);
-  readText(options["file"], `${field}.options.file`);
+  if (kind === "jev") {
+    onlyKeys(options, ["model", "url", "inputPricePerMillion"], `${field}.options`);
+    readText(options["model"], `${field}.options.model`);
+    readAddress(options["url"], `${field}.options.url`);
+    const price = options["inputPricePerMillion"];
+    if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
+      throw fault(`${field}.options.inputPricePerMillion`, "must be a number of US dollars of at least 0");
+    }
+  } else {
+    onlyKeys(options, ["file"], `${field}.options`);
+    readText(options["file"], `${field}.options.file`);
+  }
   const instruction = readText(item["instruction"], `${field}.instruction`);
   const threshold = item["threshold"];
   if (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
@@ -189,11 +208,15 @@ function readModel(item: unknown, field: string): ModelSetting {
   }
   let model;
   try {
-    model = buildModel(kind, options);
+    // The key is read when a call starts; `src/main.ts` checks it at the start of the process.
+    model = buildModel(kind, options, { instruction, timeLimitMs: limit, apiKey: () => readJevKey(process.env) });
   } catch (error) {
-    throw fault(`${field}.options.file`, `names a file that the model cannot use (${error instanceof Error ? error.message : "error"})`);
+    const detail = error instanceof Error ? error.message : "error";
+    throw kind === "jev"
+      ? fault(`${field}.options`, `cannot build the model (${detail})`)
+      : fault(`${field}.options.file`, `names a file that the model cannot use (${detail})`);
   }
-  return { model, instruction, threshold, timeLimitMs: limit };
+  return { setting: { model, instruction, threshold, timeLimitMs: limit }, kind };
 }
 
 function readKnowledge(item: unknown, field: string): KnowledgeSource {
@@ -266,7 +289,9 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
     result.formats = map;
   }
   if (Object.hasOwn(data, "model")) {
-    result.model = readModel(data["model"], "model");
+    const { setting, kind } = readModel(data["model"], "model");
+    result.model = setting;
+    result.modelKind = kind;
   }
   if (Object.hasOwn(data, "knowledge")) {
     result.knowledge = readKnowledge(data["knowledge"], "knowledge");

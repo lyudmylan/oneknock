@@ -101,6 +101,18 @@ export function readNtfySettings(env: Record<string, string | undefined>): NtfyS
   return { topic, token };
 }
 
+/** Reads the API key of Jev. An error names the variable and never holds its value. */
+export function readJevKey(env: Record<string, string | undefined>): string {
+  const key = env["ONEKNOCK_JEV_API_KEY"];
+  if (key === undefined || key === "") {
+    throw new Error("ONEKNOCK_JEV_API_KEY is not set: it holds the API key of the service of Jev");
+  }
+  if (/[\s\x00-\x1f\x7f]/.test(key)) {
+    throw new Error("ONEKNOCK_JEV_API_KEY has a space or a control character inside");
+  }
+  return key;
+}
+
 const MIN_TOKEN_LENGTH = 16;
 
 /** Reads the list of tokens. An error names the variable and never holds a token. */
