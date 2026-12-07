@@ -65,3 +65,17 @@ test("the example of the env file holds every setting and no secret", () => {
   expect(file).toMatch(/^POSTGRES_PASSWORD=change-me/m);
   expect(read(".gitignore").split("\n")).toContain(".env");
 });
+
+// intents/work-item-112.md, check 9
+test("the README and the documents describe the installation", () => {
+  const readme = read("README.md");
+  expect(readme).toContain("## Install with Docker Compose");
+  for (const text of ["docker compose up -d", "postgres-data", "oneknock-data"]) {
+    expect(readme).toContain(text);
+  }
+  const architecture = read("docs/architecture.md");
+  for (const text of ["Dockerfile", "compose.yaml", ".env.example", "deploy/check.ts"]) {
+    expect(architecture).toContain(text);
+  }
+  expect(read("docs/product.md")).toContain("Docker Compose");
+});

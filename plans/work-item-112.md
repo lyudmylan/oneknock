@@ -1,6 +1,6 @@
 # Plan: one Docker Compose file installs oneknock with PostgreSQL (#112)
 
-Intent: `intents/work-item-112.md`, checks 1 to 8.
+Intent: `intents/work-item-112.md`, checks 1 to 9.
 
 ## Steps
 
@@ -26,7 +26,7 @@ Intent: `intents/work-item-112.md`, checks 1 to 8.
 
 ## Tests
 
-- `tests/deploy/files.test.ts`: the image, the compose file, the example of the env file (checks 1 to 3).
+- `tests/deploy/files.test.ts`: the image, the compose file, the example of the env file (checks 1 to 3); the README and the documents describe the installation (check 9).
 - `tests/settings.test.ts`: the wait for the database has a default and a check (check 4); the defaults test holds the new field.
 - `tests/store/wait.test.ts`: the wait gets a database that starts after the first try; it ends after its limit with an error
   that holds no address; the limit 0 gives one try (checks 5, 6).
