@@ -72,7 +72,9 @@ test("a read of the rows by range sees the rows of its team only", async () => {
   const reader = await connectPostgresReadOnly(url);
   pools.push(reader);
   expect((await new PostgresJudgementRecord(reader).rowsInRange(from, to)).length).toBe(1);
-  await expect(new PostgresJudgementRecord(reader).write(row)).rejects.toThrow();
+  expect((await reader.query("SHOW default_transaction_read_only")).rows[0]).toEqual({ default_transaction_read_only: "on" });
+  // 25006: read_only_sql_transaction, the refusal of the database and no other cause.
+  await expect(new PostgresJudgementRecord(reader).write(row)).rejects.toMatchObject({ code: "25006" });
   const empty = await server.newDatabase();
   const fresh = await connectPostgresReadOnly(empty);
   pools.push(fresh);

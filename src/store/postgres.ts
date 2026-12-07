@@ -64,7 +64,9 @@ export async function connectPostgresReadOnly(url: string, connectTimeoutMs: num
     pool.on("connect", (client) => {
       client.query("SET default_transaction_read_only = on").catch(() => {});
     });
-    await pool.query("SELECT 1");
+    // The first query queues behind the `SET` of its connection. If the setting did not apply, fail the start.
+    const shown = await pool.query<{ default_transaction_read_only: string }>("SHOW default_transaction_read_only");
+    if (shown.rows[0]?.default_transaction_read_only !== "on") throw new Error("the connection is not read only");
     return pool;
   } catch (error) {
     await pool?.end().catch(() => {});

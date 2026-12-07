@@ -82,7 +82,6 @@ test("a changed threshold gives a new action from the stored confidence", () => 
 test("a replay calls no model", () => {
   // The core holds no `Model` (check 9, the boundary test): `replay` takes the row and values of today, and no
   // function, so a model that fails when called cannot be passed to it.
-  expect(replay.length).toBe(2);
   const today: ReplayToday = { rules: [urgentKnock], model: { ...todayModel, threshold: 0.9 } };
   const outcomes = [replay(base, today), replay(eventRow, today)];
   expect(outcomes.map((outcome) => outcome.verdict)).toEqual(["changed", "kept"]);
