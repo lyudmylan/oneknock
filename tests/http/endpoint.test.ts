@@ -12,6 +12,7 @@ import { alertmanagerFormat } from "../../src/format/alertmanager.ts";
 import { checkEvent, createEndpoint, type EndpointOptions } from "../../src/http/endpoint.ts";
 import { defaultConfiguration } from "../../src/configuration.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
+import { MemorySessionStore } from "../../src/store/session.ts";
 import { MemoryRejectionRecord } from "../../src/store/rejection-record.ts";
 
 const servers: Server[] = [];
@@ -767,13 +768,27 @@ test("a failed write of the row of a rejected call changes neither the answer no
 test("a call that names an unknown event gives a row", async () => {
   const rejections = new MemoryRejectionRecord();
   const now = new Date("2026-11-20T08:00:00Z");
-  const { url } = await startWithStore(listChannel(), { rejections, writeError: () => {}, now: () => now });
+  const sessions = new MemorySessionStore();
+  await sessions.bind("s-unknown", { identity: "gone-event", startTime: STEP.startTime });
+  const { url } = await startWithStore(listChannel(), { rejections, sessions, writeError: () => {}, now: () => now });
   await postStep(url, JSON.stringify(STEP));
   await postResult(url, JSON.stringify(RESULT));
+  const hookBody = (extra: Record<string, unknown>): string =>
+    JSON.stringify({ session_id: "s-unknown", transcript_path: "t", cwd: "/w", permission_mode: "default", ...extra });
+  await fetch(`${url}/claude-code`, {
+    method: "POST",
+    body: hookBody({ hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: "ok", tool_use_id: "u" }),
+  });
+  await fetch(`${url}/claude-code`, {
+    method: "POST",
+    body: hookBody({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "done" }),
+  });
   const { unknownEventCalls } = await rejections.rows();
   expect(unknownEventCalls).toEqual([
     { team: "first", at: now, identity: STEP.identity, startTime: STEP.startTime, kind: "step" },
     { team: "first", at: now, identity: RESULT.identity, startTime: RESULT.startTime, kind: "result" },
+    { team: "first", at: now, identity: "gone-event", startTime: STEP.startTime, kind: "step" },
+    { team: "first", at: now, identity: "gone-event", startTime: STEP.startTime, kind: "result" },
   ]);
 });
 

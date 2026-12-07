@@ -1,6 +1,6 @@
 # Plan: the record of rejected calls, late results and tries of a push (#110)
 
-Intent: `intents/work-item-110.md`, checks 1 to 12.
+Intent: `intents/work-item-110.md`, checks 1 to 15.
 
 ## Steps
 
@@ -34,4 +34,6 @@ Intent: `intents/work-item-110.md`, checks 1 to 12.
 
 ## Tests
 
-The named tests of the checks 1 to 9 of the intent; the scenario 31 for check 10.
+The named tests of the checks 1 to 9 and 13 to 15 of the intent; the scenario 31 for check 10; the commands of the
+checks 11 and 12 (`pnpm typecheck && pnpm test`, `charter-check all charter.toml`).
+The test of check 3 also posts to the hook `/claude-code` with a session bound to an unknown event.

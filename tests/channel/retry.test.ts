@@ -79,7 +79,8 @@ test("each try of a push gives a row with its number and its answer", async () =
   expect(lines).toHaveLength(2);
 });
 
-test("a failed write of the row of a try keeps the answer and gives one line", async () => {
+// intents/work-item-110.md, check 13
+test("a failed write of the row of a try gives a line and keeps the answer", async () => {
   const lines: string[] = [];
   const channel = new RetryChannel(scripted([]), {
     tries: 3,
@@ -94,6 +95,23 @@ test("a failed write of the row of a try keeps the answer and gives one line", a
   });
   expect(await channel.send(message)).toBe("accepted");
   expect(lines).toEqual(["channel try 1 of 3 for event event-1 (2026-11-20T08:00:00Z) was not recorded"]);
+});
+
+// intents/work-item-110.md, check 15
+test("with no record the tries write as before", async () => {
+  const lines: string[] = [];
+  const channel = new RetryChannel(scripted(["throw", "failed", "accepted"]), {
+    tries: 3,
+    waitMs: 7,
+    timeLimitMs: 1000,
+    writeError: (line) => lines.push(line),
+    sleep: async () => {},
+  });
+  expect(await channel.send(message)).toBe("accepted");
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toContain("try 1 of 3");
+  expect(lines[0]).toContain("the write threw");
+  expect(lines[1]).toContain("try 2 of 3");
 });
 
 test("a failed write is tried again until it is accepted", async () => {

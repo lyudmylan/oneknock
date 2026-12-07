@@ -73,3 +73,14 @@ test("a failed write of the row of a late result reaches the caller", async () =
   expect(channel.messages.map((message) => message.rule)).toEqual([CLOSED_BEFORE_RESULT_RULE]);
   expect((await judgeResult(result("again"), channel, store)).state).toBe("has result");
 });
+
+// intents/work-item-110.md, check 14
+test("with no record a late result judges as before", async () => {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent({ state: "open", identity: "event-1", startTime: START, urgent: false }, [urgent], channel, store, T);
+  await judgeEvent({ state: "closed", identity: "event-1", startTime: START, urgent: false }, [urgent], channel, store, T);
+  await judgeResult(result("late"), channel, store);
+  expect(channel.messages.map((message) => message.rule)).toEqual([CLOSED_BEFORE_RESULT_RULE]);
+  expect((await judgeResult(result("again"), channel, store)).state).toBe("has result");
+});
