@@ -1,6 +1,6 @@
 # Plan: the record of each judgement (#109)
 
-Intent: `intents/work-item-109.md`, checks 1 to 14.
+Intent: `intents/work-item-109.md`, checks 1 to 16.
 
 ## Steps
 
@@ -38,7 +38,7 @@ Intent: `intents/work-item-109.md`, checks 1 to 14.
 
 ## Tests
 
-- `tests/core/judgement-record.test.ts`: the six named tests of the checks 1 to 6 and 10.
+- `tests/core/judgement-record.test.ts`: the named tests of the checks 1 to 6, 10, 14 and 15 (15: a row built from a setting with a key or a password holds neither).
 - `tests/store/judgement-record.test.ts`: a row holds its team and survives a new store on the same database.
 - `tests/store/postgres.test.ts`: the migrations run in order and only once (with the new file); the list of tables.
 - `tests/cost/postgres.test.ts`: the sum of the day comes from the record and survives a restart.

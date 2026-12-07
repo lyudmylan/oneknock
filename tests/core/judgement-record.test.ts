@@ -19,6 +19,7 @@ import {
 } from "../../src/core/result.ts";
 import type { Rule } from "../../src/core/rule.ts";
 import { judgeTimeLimit, TIME_LIMIT_RULE } from "../../src/core/time-limit.ts";
+import { parseConfiguration } from "../../src/configuration.ts";
 import { MemoryCostSum } from "../../src/cost/memory.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
 import { MemoryJudgementRecord } from "../../src/store/judgement-record.ts";
@@ -262,6 +263,41 @@ test("a failure of the steps after a paid call keeps the row with the cost", asy
     judgeResult(result({ identity: "event-3" }), listChannel(), store, model, undefined, { ...recordingOf(record), now: T }),
   ).rejects.toThrow("the steps failed");
   expect(await record.rows()).toMatchObject([{ moment: "result", cost: 0.25, action: "knock" }]);
+});
+
+test("a row built from a setting that holds a key or a password holds neither", async () => {
+  const jevKey = "jev-key-0123456789abcdef";
+  const claudeKey = "claude-key-0123456789abcdef";
+  const saved = { jev: process.env["ONEKNOCK_JEV_API_KEY"], claude: process.env["ONEKNOCK_CLAUDE_API_KEY"] };
+  process.env["ONEKNOCK_JEV_API_KEY"] = jevKey;
+  process.env["ONEKNOCK_CLAUDE_API_KEY"] = claudeKey;
+  try {
+    const models = [
+      { kind: "jev", options: { model: "jev-1", url: "https://jev.example/judge", inputPricePerMillion: 1 } },
+      { kind: "claude", options: { model: "claude-x", inputPricePerMillion: 1, outputPricePerMillion: 2 } },
+    ];
+    for (const { kind, options } of models) {
+      const configuration = parseConfiguration({
+        model: { kind, options, instruction: "Judge.", threshold: 0.7, timeLimitMs: 1000 },
+      });
+      const description = configuration.model?.description;
+      expect(description).toEqual({ kind, options });
+      const record = new MemoryJudgementRecord();
+      const model = setting({ confidence: 0.9, output: "o", cost: 0.1 }, { description });
+      const store = new MemoryEventStore();
+      await store.open("event-1", START, T);
+      await judgeResult(result(), listChannel(), store, model, undefined, { ...recordingOf(record), now: T });
+      const text = JSON.stringify(await record.rows());
+      expect(text).not.toContain(jevKey);
+      expect(text).not.toContain(claudeKey);
+      expect(text).not.toMatch(/password|apiKey/i);
+    }
+  } finally {
+    for (const [name, value] of [["ONEKNOCK_JEV_API_KEY", saved.jev], ["ONEKNOCK_CLAUDE_API_KEY", saved.claude]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
 
 test("with no record the judgements give the same messages as before", async () => {
