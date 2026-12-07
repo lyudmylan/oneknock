@@ -1,0 +1,62 @@
+{
+  "name": "the result at the cost limit of the day gets a knock with the reason",
+  "configuration": {
+    "model": {
+      "kind": "stored",
+      "options": { "file": "product-test/models/cost.json" },
+      "instruction": "Judge whether a person is needed to act on the result.",
+      "threshold": 0.7,
+      "timeLimitMs": 2000
+    },
+    "costLimitPerDay": 1
+  },
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-first", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/results",
+      "body": { "identity": "event-first", "startTime": "2026-11-20T08:00:00Z", "inconclusive": false, "text": "The first text." }
+    },
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-second", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/results",
+      "body": { "identity": "event-second", "startTime": "2026-11-20T08:00:00Z", "inconclusive": false, "text": "The second text." }
+    },
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-third", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/results",
+      "body": { "identity": "event-third", "startTime": "2026-11-20T08:00:00Z", "inconclusive": false, "text": "The third text." }
+    }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "event-first",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the model confidence 0.9 is at or above the threshold 0.7",
+      "text": "The first text."
+    },
+    {
+      "level": "quiet message",
+      "identity": "event-second",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the model confidence 0.2 is below the threshold 0.7",
+      "text": "The second text."
+    },
+    {
+      "level": "knock",
+      "identity": "event-third",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the limit of the cost of the day is reached: the sum 1 is at or above the limit 1 US dollars",
+      "text": "The third text."
+    }
+  ]
+}

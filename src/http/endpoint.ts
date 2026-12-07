@@ -9,6 +9,7 @@ import type { EventStore } from "../core/event-store.ts";
 import { judgeEvent } from "../core/judge.ts";
 import { recordStep, type Step } from "../core/step.ts";
 import { judgeResult, type Result } from "../core/result.ts";
+import type { CostSum } from "../core/cost.ts";
 import type { ModelSetting } from "../core/model.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
@@ -28,6 +29,8 @@ export interface EndpointOptions {
   model?: ModelSetting;
   /** Gives the time of the call as a Date. Without it the endpoint reads the clock. */
   now?: () => Date;
+  /** The sum of the cost of the model calls per day. Without it no limit of the cost holds. */
+  costs?: CostSum;
   /** The event formats by name: `POST /events/<name>` reads its body with the format of this name. */
   formats?: Record<string, EventFormat>;
   /** Takes one line for a refused call or a faulty item. Without it the endpoint writes to the error output. */
@@ -256,7 +259,7 @@ async function handle(
   }
   if (isHook) {
     const writeError = options.writeError ?? ((line: string) => console.error(line));
-    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, model: options.model, writeError });
+    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, model: options.model, costs: options.costs, now: options.now, writeError });
     if (outcome === "accepted") {
       // Status 200 with no body: Claude Code reads a JSON object in such an answer as the output of the hook.
       res.writeHead(200, { "content-length": 0 });
@@ -340,7 +343,13 @@ async function handleResult(
     return;
   }
   try {
-    const { state, message } = await judgeResult(checked.result, options.channel, options.store, options.model);
+    const { state, message } = await judgeResult(
+      checked.result,
+      options.channel,
+      options.store,
+      options.model,
+      options.costs === undefined ? undefined : { sum: options.costs, now: options.now === undefined ? new Date() : options.now() },
+    );
     if (state === "unknown") {
       const writeError = options.writeError ?? ((line: string) => console.error(line));
       writeError(

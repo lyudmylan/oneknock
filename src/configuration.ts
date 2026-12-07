@@ -21,6 +21,8 @@ export interface Configuration {
   model?: ModelSetting;
   /** The source of the knowledge of the team; absent when the file holds none. */
   knowledge?: KnowledgeSource;
+  /** The limit of the cost of the model calls per day, in US dollars; absent when the file holds none. */
+  costLimitPerDay?: number;
 }
 
 /** The default file of the on-call use case, by a path from the location of this module. */
@@ -163,7 +165,7 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
   if (!isObject(data)) {
     throw fault("the file", "must hold one JSON object");
   }
-  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model", "knowledge"], "");
+  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model", "knowledge", "costLimitPerDay"], "");
   if (base === undefined) {
     for (const field of ["rules", "timeLimitSeconds", "formats"]) {
       if (!Object.hasOwn(data, field)) {
@@ -205,6 +207,13 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
   }
   if (Object.hasOwn(data, "knowledge")) {
     result.knowledge = readKnowledge(data["knowledge"], "knowledge");
+  }
+  if (Object.hasOwn(data, "costLimitPerDay")) {
+    const limit = data["costLimitPerDay"];
+    if (typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) {
+      throw fault("costLimitPerDay", "must be a number of US dollars above 0");
+    }
+    result.costLimitPerDay = limit;
   }
   return result;
 }

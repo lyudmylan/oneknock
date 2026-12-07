@@ -183,6 +183,26 @@ test("the knowledge setting is checked with its folder and its limit", async () 
   }
 });
 
+// intents/work-item-102.md, check 7
+test("the cost limit setting is checked", async () => {
+  expect(defaultConfiguration().costLimitPerDay).toBeUndefined();
+  expect(defaultFile()).not.toHaveProperty("costLimitPerDay");
+  expect((await withFile("{}", (path) => readConfiguration(path))).costLimitPerDay).toBeUndefined();
+  for (const limit of [5, 0.5]) {
+    const configuration = await withFile(JSON.stringify({ costLimitPerDay: limit }), (path) => readConfiguration(path));
+    expect(configuration.costLimitPerDay).toBe(limit);
+  }
+  for (const value of [0, -1, "5", null, true, [], {}]) {
+    let message = "";
+    try {
+      await withFile(JSON.stringify({ costLimitPerDay: value }), (path) => readConfiguration(path));
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message, JSON.stringify(value)).toContain("costLimitPerDay");
+  }
+});
+
 // intents/work-item-100.md, check 7
 test("the model setting is checked with its threshold and its time limit", async () => {
   expect(defaultConfiguration().model).toBeUndefined();

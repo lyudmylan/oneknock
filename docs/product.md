@@ -17,7 +17,9 @@ message wakes nobody. A repeat of the same alert sends no second message. When t
 with no result, oneknock knocks. Each knock carries what the agent found until that moment. A push
 through a channel with no encryption carries a short text with no evidence. oneknock records each
 judgement with its evidence and the cost of its model calls. A team sets a limit on that cost per day.
-At the limit oneknock calls no model, and it knocks.
+At the limit oneknock calls no model, and it knocks. The limit is the setting `costLimitPerDay` of the
+configuration, in US dollars; a day is a day in UTC, and with no setting there is no limit. The sum of the day
+lives in memory until the record store exists, so a restart starts it at zero.
 
 Rules decide the clear cases: a severe alert, the time limit, and a result that the agent marks
 as inconclusive. A model judges the other results and returns a number for its confidence. The model
@@ -26,7 +28,7 @@ setting `knowledge` of the configuration names, with a limit for their size. Kno
 is a failure of the model, and oneknock knocks. A threshold turns the number into the action: a number at the threshold or above gives a knock, and a
 number below it gives a quiet message. When the model fails, oneknock knocks. The team sets the model,
 its instruction, its threshold and the time limit of one call in one setting, `model`, of the configuration
-file. The rules and the threshold come with defaults, and each team sets its own.
+file. The setting `costLimitPerDay` has no effect without the setting `model`. The rules and the threshold come with defaults, and each team sets its own.
 
 The monitoring of the team creates the alerts. The repository holds default alert rules as a
 configuration template for that monitoring, and a team replaces them with its own. The default alert

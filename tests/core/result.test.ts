@@ -5,9 +5,10 @@ import type { Channel, Message } from "../../src/core/channel.ts";
 import type { Model, ModelOutput, ModelSetting } from "../../src/core/model.ts";
 import type { Event } from "../../src/core/event.ts";
 import { judgeEvent } from "../../src/core/judge.ts";
-import { judgeResult, type Result } from "../../src/core/result.ts";
+import { costLimitRule, judgeResult, type Result } from "../../src/core/result.ts";
 import type { Rule } from "../../src/core/rule.ts";
 import { judgeTimeLimit, TIME_LIMIT_RULE } from "../../src/core/time-limit.ts";
+import { MemoryCostSum } from "../../src/cost/memory.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
 
 const T = new Date("2026-11-20T08:00:00Z");
@@ -446,4 +447,123 @@ test("a model call whose message failed is judged again", async () => {
   await judgeEvent(event(), [urgentGetsKnock], listChannel(), store, T);
   await expect(judgeResult(result(), channel, store, setting(giving(0.9)))).rejects.toThrow("send failed");
   expect(await store.markResult("event-1", "2026-11-20T08:00:00Z")).toBe("waiting");
+});
+
+// intents/work-item-102.md, checks 1 to 4 and 6
+const START = "2026-11-20T08:00:00Z";
+const DAY = new Date("2026-11-20T10:00:00Z");
+
+/** A model that records its calls and gives the outputs in order; the last one repeats. */
+function recordingModel(outputs: ModelOutput[]): { setting: (limit: number | undefined) => ModelSetting; calls: number } {
+  const recorder = { calls: 0 } as { setting: (limit: number | undefined) => ModelSetting; calls: number };
+  recorder.setting = (limit) => ({
+    model: {
+      judge: async () => {
+        const output = outputs[Math.min(recorder.calls, outputs.length - 1)] as ModelOutput;
+        recorder.calls += 1;
+        return output;
+      },
+    },
+    instruction: "Judge whether a person is needed.",
+    threshold: 0.7,
+    timeLimitMs: 1000,
+    costLimitPerDay: limit,
+  });
+  return recorder;
+}
+
+async function judgeMany(
+  model: ModelSetting,
+  count: number,
+  sum: MemoryCostSum,
+  options: { now?: Date; inconclusive?: boolean } = {},
+): Promise<Message[]> {
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  for (let index = 1; index <= count; index += 1) {
+    const identity = `event-${index}`;
+    await judgeEvent(event({ identity }), [urgentGetsKnock], channel, store, T);
+    await store.addStep(identity, START, { call: "check", output: "ok" });
+    await judgeResult(
+      { identity, startTime: START, text: `text ${index}`, inconclusive: options.inconclusive ?? false },
+      channel,
+      store,
+      model,
+      { sum, now: options.now ?? DAY },
+    );
+  }
+  return channel.messages;
+}
+
+test("a result at the cost limit of the day gets a knock with its reason and calls no model", async () => {
+  const recorder = recordingModel([{ confidence: 0.1, output: "o", cost: 0.6 }]);
+  const sum = new MemoryCostSum();
+  const messages = await judgeMany(recorder.setting(1), 3, sum);
+  // The check comes before the call: the second call carries the sum above the limit, the third gets the knock.
+  expect(recorder.calls).toBe(2);
+  expect(messages.map((message) => message.level)).toEqual(["quiet message", "quiet message", "knock"]);
+  expect(messages[2]).toEqual({
+    level: "knock",
+    identity: "event-3",
+    startTime: START,
+    rule: costLimitRule(1.2, 1),
+    text: "text 3",
+    steps: [{ call: "check", output: "ok" }],
+  });
+  expect(messages[2]?.rule).toContain("limit of the cost of the day is reached");
+  expect(messages[2]?.rule).toContain("1.2");
+});
+
+test("the cost of a call is added to the sum of the day", async () => {
+  const recorder = recordingModel([{ confidence: 0.2, output: "o", cost: 0.25 }]);
+  const sum = new MemoryCostSum();
+  const messages = await judgeMany(recorder.setting(10), 2, sum);
+  expect(messages.map((message) => message.rule)).toEqual([
+    "the model confidence 0.2 is below the threshold 0.7",
+    "the model confidence 0.2 is below the threshold 0.7",
+  ]);
+  expect(await sum.total("2026-11-20")).toBe(0.5);
+});
+
+test("a failed call that reports a cost counts in the sum", async () => {
+  const sum = new MemoryCostSum();
+  const failing = recordingModel([{ failure: "no number", cost: 0.4 }]);
+  await judgeMany(failing.setting(10), 1, sum);
+  expect(await sum.total("2026-11-20")).toBe(0.4);
+  const silent = recordingModel([{ failure: "no number" }]);
+  await judgeMany(silent.setting(10), 1, sum);
+  expect(await sum.total("2026-11-20")).toBe(0.4);
+  const thrown: ModelSetting = { ...silent.setting(10), model: { judge: () => Promise.reject(new Error("down")) } };
+  await judgeMany(thrown, 1, sum);
+  expect(await sum.total("2026-11-20")).toBe(0.4);
+  // The sum is at the limit, so the next result gets the knock for the limit.
+  const messages = await judgeMany(failing.setting(0.4), 1, sum);
+  expect(messages[0]?.rule).toBe(costLimitRule(0.4, 0.4));
+});
+
+test("with no cost limit the model is called whatever the sum", async () => {
+  const recorder = recordingModel([{ confidence: 0.2, output: "o", cost: 5 }]);
+  const sum = new MemoryCostSum();
+  await sum.add("2026-11-20", 1000);
+  const messages = await judgeMany(recorder.setting(undefined), 3, sum);
+  expect(recorder.calls).toBe(3);
+  expect(messages.every((message) => message.level === "quiet message")).toBe(true);
+});
+
+test("the cost limit does not change an inconclusive result", async () => {
+  const recorder = recordingModel([{ confidence: 0.2, output: "o", cost: 5 }]);
+  const sum = new MemoryCostSum();
+  await sum.add("2026-11-20", 100);
+  const messages = await judgeMany(recorder.setting(1), 1, sum, { inconclusive: true });
+  expect(messages[0]?.rule).toBe("the result is marked as inconclusive");
+  expect(recorder.calls).toBe(0);
+});
+
+test("a new day starts a new sum, so the model is called again", async () => {
+  const recorder = recordingModel([{ confidence: 0.2, output: "o", cost: 2 }]);
+  const sum = new MemoryCostSum();
+  await judgeMany(recorder.setting(1), 1, sum);
+  expect(recorder.calls).toBe(1);
+  await judgeMany(recorder.setting(1), 1, sum, { now: new Date("2026-11-21T00:00:00Z") });
+  expect(recorder.calls).toBe(2);
 });

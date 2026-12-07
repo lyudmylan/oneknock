@@ -56,3 +56,20 @@ test("the stored model refuses a file that is missing or holds no object, and na
     expect(message).not.toContain("secret-content");
   });
 });
+
+// intents/work-item-102.md, check 8
+test("an entry with no number still reports its cost", async () => {
+  const content = {
+    "no number": { output: "I cannot tell", cost: 0.03 },
+    "out of range": { confidence: 2, cost: 0.04 },
+    "no cost": { output: "I cannot tell" },
+    "bad cost": { output: "x", cost: -1 },
+  };
+  await withFile(content, async (path) => {
+    const model = storedModel(path);
+    expect(await model.judge(input("no number"))).toMatchObject({ failure: expect.any(String), cost: 0.03 });
+    expect(await model.judge(input("out of range"))).toMatchObject({ failure: expect.any(String), cost: 0.04 });
+    expect(await model.judge(input("no cost"))).not.toHaveProperty("cost");
+    expect(await model.judge(input("bad cost"))).not.toHaveProperty("cost");
+  });
+});

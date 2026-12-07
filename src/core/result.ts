@@ -2,6 +2,7 @@
 // the wait for the time limit.
 
 import type { Channel, Message } from "./channel.ts";
+import { dayOf, type CostSum } from "./cost.ts";
 import type { EventStore, StateBeforeResult } from "./event-store.ts";
 import type { KnowledgeFile, ModelOutput, ModelSetting } from "./model.ts";
 
@@ -19,6 +20,9 @@ export const modelKnockRule = (confidence: number, threshold: number): string =>
 /** The rule of a quiet message below the threshold of the model. */
 export const modelQuietRule = (confidence: number, threshold: number): string =>
   `the model confidence ${confidence} is below the threshold ${threshold}`;
+/** The rule of a knock when the sum of the cost of the day is at the limit or above it. */
+export const costLimitRule = (sum: number, limit: number): string =>
+  `the limit of the cost of the day is reached: the sum ${sum} is at or above the limit ${limit} US dollars`;
 /** The rule of a knock when the model gives no judgement. */
 export const modelFailureRule = (reason: string): string => `the model gave no judgement: ${reason}`;
 
@@ -28,6 +32,12 @@ export interface Result {
   startTime: string;
   inconclusive: boolean;
   text: string;
+}
+
+/** The sum of the cost of the day, and the time of the judgement, from which the core takes the day. */
+export interface CostContext {
+  sum: CostSum;
+  now: Date;
 }
 
 /** The judgement of one result: the state before the call, and the message, if one was sent. */
@@ -69,7 +79,7 @@ async function callModel(result: Result, setting: ModelSetting): Promise<ModelOu
     }
     const number: unknown = output.confidence;
     if (typeof number !== "number" || !Number.isFinite(number) || number < 0 || number > 1) {
-      return { failure: "the output holds no number from 0 to 1" };
+      return { failure: "the output holds no number from 0 to 1", cost: output.cost };
     }
     return output;
   } finally {
@@ -82,7 +92,9 @@ async function callModel(result: Result, setting: ModelSetting): Promise<ModelOu
  * An unknown event and a second result start nothing. An event that closed or got its knock gets a quiet
  * message. A waiting event gets a knock when the result is marked as inconclusive or the configuration holds no
  * model. Otherwise the model judges it: a number at the threshold or above gives a knock, a number below gives
- * a quiet message, and a failure of the model gives a knock. When the channel fails, the core unmarks the result and passes
+ * a quiet message, and a failure of the model gives a knock. When the model has a limit of the cost per day and
+ * the sum of the day is at the limit or above it, the model is not called and the result gets a knock. The cost of
+ * each call, also of a failed one that reports a cost, goes into the sum. When the channel fails, the core unmarks the result and passes
  * the failure on, so the same result is judged again at its next call.
  */
 export async function judgeResult(
@@ -90,6 +102,7 @@ export async function judgeResult(
   channel: Channel,
   store: EventStore,
   model?: ModelSetting,
+  costs?: CostContext,
 ): Promise<ResultJudgement> {
   const { identity, startTime, text } = result;
   const state = await store.markResult(identity, startTime);
@@ -113,14 +126,25 @@ export async function judgeResult(
       } else if (model === undefined) {
         rule = NO_MODEL_RULE;
       } else {
-        const output = await callModel(result, model);
-        if ("failure" in output) {
-          rule = modelFailureRule(output.failure);
-        } else if (output.confidence >= model.threshold) {
-          rule = modelKnockRule(output.confidence, model.threshold);
+        const day = costs === undefined ? undefined : dayOf(costs.now);
+        const limit = model.costLimitPerDay;
+        const sum = costs !== undefined && day !== undefined && limit !== undefined ? await costs.sum.total(day) : 0;
+        if (limit !== undefined && sum >= limit) {
+          rule = costLimitRule(sum, limit);
         } else {
-          level = "quiet message";
-          rule = modelQuietRule(output.confidence, model.threshold);
+          const output = await callModel(result, model);
+          const cost: unknown = output.cost;
+          if (costs !== undefined && day !== undefined && typeof cost === "number" && Number.isFinite(cost) && cost > 0) {
+            await costs.sum.add(day, cost);
+          }
+          if ("failure" in output) {
+            rule = modelFailureRule(output.failure);
+          } else if (output.confidence >= model.threshold) {
+            rule = modelKnockRule(output.confidence, model.threshold);
+          } else {
+            level = "quiet message";
+            rule = modelQuietRule(output.confidence, model.threshold);
+          }
         }
       }
     }

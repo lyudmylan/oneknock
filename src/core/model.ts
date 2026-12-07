@@ -26,9 +26,9 @@ export interface ModelInput {
 
 /**
  * What a model gives back: a confidence number from 0 to 1 that a person is needed, its full output, and the
- * cost of the call; or a failure with its reason.
+ * cost of the call; or a failure with its reason and, when the call still cost something, its cost.
  */
-export type ModelOutput = { confidence: number; output: string; cost: number } | { failure: string };
+export type ModelOutput = { confidence: number; output: string; cost: number } | { failure: string; cost?: number };
 
 /** A model. A call may also throw or take too long; the core treats both as a failure. */
 export interface Model {
@@ -46,4 +46,6 @@ export interface ModelSetting {
   timeLimitMs: number;
   /** The knowledge that goes to the model at each call. Without it the model gets an empty list. */
   knowledge?: KnowledgeSource | undefined;
+  /** The limit of the cost of the model calls per day, in US dollars. Without it there is no limit. */
+  costLimitPerDay?: number | undefined;
 }

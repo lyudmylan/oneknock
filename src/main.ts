@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 
 import { RecordingChannel } from "./channel/recording.ts";
 import { readConfiguration, type Configuration } from "./configuration.ts";
+import { MemoryCostSum } from "./cost/memory.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
 import { createEndpoint } from "./http/endpoint.ts";
 import { readSettings, type Settings } from "./settings.ts";
@@ -29,7 +30,14 @@ const server = createEndpoint({
   formats: configuration.formats,
   ...(configuration.model === undefined
     ? {}
-    : { model: { ...configuration.model, knowledge: configuration.knowledge } }),
+    : {
+        model: {
+          ...configuration.model,
+          knowledge: configuration.knowledge,
+          costLimitPerDay: configuration.costLimitPerDay,
+        },
+      }),
+  costs: new MemoryCostSum(),
   tokens: settings.tokens,
 });
 
