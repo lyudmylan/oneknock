@@ -12,7 +12,10 @@ import { MemoryCostSum } from "./cost/memory.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
 import { createEndpoint } from "./http/endpoint.ts";
 import { readBarkSettings, readClaudeKey, readJevKey, readNtfySettings, readSettings, type Settings } from "./settings.ts";
+import type { EventStore } from "./core/event-store.ts";
 import { MemoryEventStore } from "./store/memory.ts";
+import { connectPostgres, PostgresEventStore, PostgresSessionStore, type Pool } from "./store/postgres.ts";
+import { MemorySessionStore, type SessionStore } from "./store/session.ts";
 import { startTimeLimitChecks, waitForChecks } from "./time-limit-checks.ts";
 
 let settings: Settings;
@@ -50,11 +53,25 @@ const channel = new RetryChannel(inner, {
   timeLimitMs: configuration.channelTimeLimitMs,
   writeError: (line) => console.error(line),
 });
-const store = new MemoryEventStore();
+// With the address of a database the stores live in PostgreSQL; an unreachable database ends the process here.
+let store: EventStore = new MemoryEventStore();
+let sessions: SessionStore = new MemorySessionStore();
+let pool: Pool | undefined;
+if (settings.databaseUrl !== undefined) {
+  try {
+    pool = await connectPostgres(settings.databaseUrl);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+  store = new PostgresEventStore(pool);
+  sessions = new PostgresSessionStore(pool);
+}
 const server = createEndpoint({
   rules: configuration.rules,
   channel,
   store,
+  sessions,
   formats: configuration.formats,
   ...(configuration.model === undefined
     ? {}
@@ -93,7 +110,7 @@ function stop(): void {
   // The limit starts at the call of `stop`.
   const waited = waitForChecks(stopChecks(), settings.stopWaitMs);
   server.close(() => {
-    void waited.then(() => process.exit(0));
+    void waited.then(() => pool?.end().catch(() => {})).then(() => process.exit(0));
   });
   server.closeAllConnections();
 }

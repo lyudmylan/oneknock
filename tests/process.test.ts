@@ -83,6 +83,27 @@ test("oneknock does not start without the path of its record file", () => {
   expect(result.stdout + result.stderr).toContain("ONEKNOCK_RECORD_FILE");
 });
 
+// intents/work-item-108.md, check 11
+test("a database that is not reachable ends the process with an error that holds no password", () => {
+  const password = "hunter2-not-a-real-password";
+  // Port 1 on the loopback address answers no one.
+  const result = spawnSync("node", ["src/main.ts"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      ONEKNOCK_RECORD_FILE: "messages.jsonl",
+      ONEKNOCK_TOKENS: TOKEN,
+      ONEKNOCK_DATABASE_URL: `postgres://oneknock:${password}@127.0.0.1:1/oneknock`,
+    },
+    encoding: "utf8",
+    timeout: SPAWN_TIMEOUT_MS,
+  });
+  expect(result.status).toBe(1);
+  expect(result.stdout + result.stderr).toContain("ONEKNOCK_DATABASE_URL");
+  expect(result.stdout + result.stderr).not.toContain(password);
+  expect(result.stderr.trim().split("\n")).toHaveLength(1);
+});
+
 // intents/work-item-68.md, check 8
 test("oneknock does not start without a token", () => {
   const env: Record<string, string | undefined> = { ...process.env, ONEKNOCK_RECORD_FILE: "messages.jsonl" };

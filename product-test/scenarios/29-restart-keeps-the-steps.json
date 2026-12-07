@@ -1,0 +1,28 @@
+{
+  "name": "a knock at the time limit after a restart holds the steps of before",
+  "database": true,
+  "configuration": { "timeLimitSeconds": 3 },
+  "waitMs": 5000,
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/steps",
+      "body": { "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "call": "read the log of the service", "output": "disk is at 91 percent" }
+    },
+    { "restart": true }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "event-1",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the time limit passed with no result",
+      "steps": [
+        { "call": "read the log of the service", "output": "disk is at 91 percent" }
+      ]
+    }
+  ]
+}

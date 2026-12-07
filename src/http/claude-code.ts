@@ -1,5 +1,5 @@
 // The address of the hooks of Claude Code. It sits outside the core. The match of a session with an event
-// is kept in memory, until the record store exists.
+// is kept in a store of sessions.
 
 import type { Channel } from "../core/channel.ts";
 import type { EventStore } from "../core/event-store.ts";
@@ -8,11 +8,7 @@ import type { ModelSetting } from "../core/model.ts";
 import { judgeResult } from "../core/result.ts";
 import { recordStep } from "../core/step.ts";
 import { readHook } from "../format/claude-code.ts";
-
-interface Match {
-  identity: string;
-  startTime: string;
-}
+import { MemorySessionStore, type SessionMatch as Match, type SessionStore } from "../store/session.ts";
 
 /** What the handler needs from the endpoint. */
 export interface ClaudeCodeContext {
@@ -29,7 +25,11 @@ export type HookOutcome = "accepted" | "failed" | { bad: string };
 
 /** Reads the hook calls and keeps the sessions of the runs. */
 export class ClaudeCodeHooks {
-  private readonly sessions = new Map<string, Match>();
+  private readonly sessions: SessionStore;
+
+  constructor(sessions: SessionStore = new MemorySessionStore()) {
+    this.sessions = sessions;
+  }
 
   async handle(body: unknown, context: ClaudeCodeContext): Promise<HookOutcome> {
     const hook = readHook(body);
@@ -39,18 +39,18 @@ export class ClaudeCodeHooks {
     const { store, channel, model, costs, now, writeError } = context;
     try {
       if (hook.kind === "prompt") {
-        this.sessions.delete(hook.sessionId);
+        await this.sessions.unbind(hook.sessionId);
         const found = await this.find(hook.prompt, store);
         if (found === "many") {
           writeError("/claude-code: the prompt holds the identities of two or more open events, so it matches none");
         } else if (found === undefined) {
           writeError("/claude-code: the prompt holds no identity of an open event");
         } else {
-          this.sessions.set(hook.sessionId, found);
+          await this.sessions.bind(hook.sessionId, found);
         }
         return "accepted";
       }
-      const match = this.sessions.get(hook.sessionId);
+      const match = await this.sessions.find(hook.sessionId);
       if (match === undefined) {
         writeError("/claude-code: the call comes from a session with no event");
         return "accepted";

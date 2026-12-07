@@ -13,6 +13,7 @@ import type { CostSum } from "../core/cost.ts";
 import type { ModelSetting } from "../core/model.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
+import type { SessionStore } from "../store/session.ts";
 import { ClaudeCodeHooks } from "./claude-code.ts";
 
 /** The largest body that the endpoint reads, in bytes. */
@@ -23,6 +24,8 @@ export interface EndpointOptions {
   rules: readonly Rule[];
   channel: Channel;
   store: EventStore;
+  /** The store of the sessions of the agents on Claude Code. Without it the sessions live in memory. */
+  sessions?: SessionStore;
   /** The tokens that oneknock knows. A call with no one of them is rejected with 401. */
   tokens: readonly string[];
   /** The model that judges a result that no rule decides. Without it such a result gets a knock. */
@@ -195,7 +198,7 @@ function tokenProblem(req: IncomingMessage, known: readonly Buffer[]): "no token
 /** Creates the server of the endpoint. The caller starts it with listen. */
 export function createEndpoint(options: EndpointOptions): Server {
   const known = options.tokens.map(digest);
-  const hooks = new ClaudeCodeHooks();
+  const hooks = new ClaudeCodeHooks(options.sessions);
   return createServer((req, res) => {
     handle(req, res, options, known, hooks).catch(() => {
       if (!res.headersSent) {

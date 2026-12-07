@@ -2,7 +2,7 @@
 // scenario to its HTTP endpoint, and compares the messages that the recording channel wrote with the
 // known answer. Run it with `node product-test/run.ts`.
 
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,8 +12,64 @@ import { isDeepStrictEqual } from "node:util";
 import { readMessages } from "../src/channel/recording.ts";
 import type { Message } from "../src/core/channel.ts";
 
-/** A step of a scenario: a call to an address with a body, or a wait in milliseconds. */
-export type Step = { path: string; body: unknown } | { waitMs: number };
+/**
+ * A step of a scenario: a call to an address with a body, a wait in milliseconds, or a restart, which stops
+ * the process and starts it again with the same settings and the same database.
+ */
+export type Step = { path: string; body: unknown } | { waitMs: number } | { restart: true };
+
+/** A PostgreSQL that the runner started for one scenario. */
+export interface StartedDatabase {
+  /** The address for the setting `ONEKNOCK_DATABASE_URL`. */
+  url: string;
+  /** Removes the database. It must not fail when the database is gone. */
+  stop(): Promise<void>;
+}
+
+/** Starts a PostgreSQL for a scenario that needs one. */
+export interface DatabaseProvider {
+  start(): Promise<StartedDatabase>;
+}
+
+/** The default provider: a container with Docker, which the runner removes at the end of the scenario. */
+export const dockerDatabase: DatabaseProvider = {
+  async start(): Promise<StartedDatabase> {
+    const name = `oneknock-product-test-${String(process.pid)}-${randomBytes(4).toString("hex")}`;
+    // The password is made for each container at run time: no password stands in a file.
+    const password = randomBytes(18).toString("hex");
+    const docker = (...args: string[]): Promise<string> =>
+      new Promise((resolve, reject) => {
+        execFile("docker", args, (error, stdout, stderr) => {
+          if (error === null) resolve(stdout);
+          else reject(new Error(`docker ${args[0] ?? ""} failed: ${stderr.trim() || error.message}`));
+        });
+      });
+    await docker("run", "-d", "--rm", "--name", name, "-e", `POSTGRES_PASSWORD=${password}`, "-p", "127.0.0.1::5432", "postgres:16");
+    const stop = async (): Promise<void> => {
+      await docker("rm", "-f", name).catch(() => {});
+    };
+    try {
+      const port = /:(\d+)\s*$/m.exec(await docker("port", name, "5432/tcp"))?.[1];
+      if (port === undefined) {
+        throw new Error("docker gave no port for the database");
+      }
+      // The image starts a first server on a socket only, and then the real one: ask over TCP.
+      for (let tries = 0; ; tries++) {
+        try {
+          await docker("exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres");
+          break;
+        } catch (error) {
+          if (tries >= 60) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+      return { url: `postgres://postgres:${password}@127.0.0.1:${port}/postgres`, stop };
+    } catch (error) {
+      await stop();
+      throw error;
+    }
+  },
+};
 
 /** A scenario is data: its name, the events to send or the steps to do (one of the two), and the known answer. */
 export interface Scenario {
@@ -32,6 +88,8 @@ export interface Scenario {
   path?: string;
   /** The text to send as the token in place of the token of the runner, or null to send no token. */
   token?: string | null;
+  /** The scenario needs PostgreSQL: the runner starts one, names it in `ONEKNOCK_DATABASE_URL`, and removes it at the end. */
+  database?: boolean;
 }
 
 /** The result of one scenario. */
@@ -54,6 +112,8 @@ export interface RunOptions {
   cwd: string;
   /** How long to wait for the address, in milliseconds. */
   addressTimeoutMs: number;
+  /** Starts the PostgreSQL of a scenario that needs one. Without it the runner uses a container with Docker. */
+  database?: DatabaseProvider;
 }
 
 /** The defaults: the scenarios of this folder, and `node src/main.ts` with a time limit of 10 seconds. */
@@ -151,24 +211,44 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
     configEnv["ONEKNOCK_CONFIG_FILE"] = configFile;
   }
   const [program, ...args] = options.command;
-  const child = spawn(program as string, args, {
-    cwd: options.cwd,
-    env: { ...process.env, ...scenario.settings, ...configEnv, ONEKNOCK_RECORD_FILE: recordFile,
-      ONEKNOCK_PORT: "0",
-      ONEKNOCK_TOKENS: runnerToken,
-    },
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  // A spawn error reaches readAddress; this listener keeps a later one from going unhandled.
-  child.on("error", () => {});
+  let database: StartedDatabase | undefined;
+  let child: ChildProcess | undefined;
+  const launch = (): ChildProcess => {
+    const started = spawn(program as string, args, {
+      cwd: options.cwd,
+      env: { ...process.env, ...scenario.settings, ...configEnv, ...(database === undefined ? {} : { ONEKNOCK_DATABASE_URL: database.url }),
+        ONEKNOCK_RECORD_FILE: recordFile,
+        ONEKNOCK_PORT: "0",
+        ONEKNOCK_TOKENS: runnerToken,
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    // A spawn error reaches readAddress; this listener keeps a later one from going unhandled.
+    started.on("error", () => {});
+    return started;
+  };
   let code: number | null | undefined;
   try {
-    const address = await readAddress(child, options.addressTimeoutMs);
+    if (scenario.database === true) {
+      database = await (options.database ?? dockerDatabase).start();
+    }
+    child = launch();
+    let address = await readAddress(child, options.addressTimeoutMs);
     const steps: Step[] =
       scenario.steps ?? (scenario.events ?? []).map((body) => ({ path: scenario.path ?? "/events", body }));
     for (const step of steps) {
       if ("waitMs" in step) {
         await new Promise((resolve) => setTimeout(resolve, step.waitMs));
+        continue;
+      }
+      if ("restart" in step) {
+        const stopped = await stopProcess(child);
+        if (stopped !== 0) {
+          result.reason = `oneknock ended with the exit code ${String(stopped)}, not 0, at a restart`;
+          return result;
+        }
+        child = launch();
+        address = await readAddress(child, options.addressTimeoutMs);
         continue;
       }
       const headers: Record<string, string> = {};
@@ -205,9 +285,11 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
     result.reason = error instanceof Error ? error.message : String(error);
     return result;
   } finally {
-    if (code === undefined) {
+    if (code === undefined && child !== undefined) {
       await stopProcess(child);
     }
+    // The database goes away also after a failure.
+    await database?.stop().catch(() => {});
     await rm(folder, { recursive: true, force: true });
   }
 }
