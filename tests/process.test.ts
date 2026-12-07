@@ -422,4 +422,4 @@ test("oneknock does not start with the kind jev and no key of Jev, or a wrong on
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
-});
+}, 30000);

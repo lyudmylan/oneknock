@@ -65,7 +65,7 @@ Each check proves one sentence of the goal or of the scope.
     test: `tests/configuration.test.ts::the model of the kind jev is checked by its options`
 12. The key is required when the kind is `jev`: a missing or wrong key ends the process with the exit code 1 and an error that names the variable and holds no value. The first test reads the setting; the second starts `node src/main.ts` with the kind `jev` and no key (and with a wrong key), and expects the exit code 1 and an error with `ONEKNOCK_JEV_API_KEY` and no value.
     test: `tests/settings.test.ts::the key of Jev is required for the kind jev and never shown`
-    test: `tests/process.test.ts::oneknock does not start with the kind jev and no key`
+    test: `tests/process.test.ts::oneknock does not start with the kind jev and no key of Jev, or a wrong one`
 13. The core imports nothing of Jev, and no file under `src` holds a value of the on-call use case.
     test: `tests/core/boundary.test.ts::the core imports no file outside the core`
     test: `tests/on-call/defaults.test.ts::no file under src holds a value of the on-call use case`
