@@ -1,0 +1,134 @@
+// The store of events on PostgreSQL: what the shared set of tests cannot show.
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, expect, test } from "vitest";
+
+import { connectPostgres, FIRST_TEAM, migrate, PostgresEventStore, type Pool } from "../../src/store/postgres.ts";
+import { startTestPostgres, type TestPostgres } from "./postgres-server.ts";
+
+const start = "2026-11-20T08:00:00Z";
+const arrival = new Date("2026-11-20T08:00:00Z");
+
+let server: TestPostgres;
+const pools: Pool[] = [];
+
+beforeAll(async () => {
+  server = await startTestPostgres();
+}, 120_000);
+
+afterAll(async () => {
+  await Promise.all(pools.map((pool) => pool.end()));
+  await server.stop();
+});
+
+async function open(url?: string): Promise<{ pool: Pool; url: string }> {
+  const address = url ?? (await server.newDatabase());
+  const pool = await connectPostgres(address);
+  pools.push(pool);
+  return { pool, url: address };
+}
+
+// intents/work-item-108.md, check 3
+test("two marks of a knock at the same moment give one true", async () => {
+  const { pool } = await open();
+  const store = new PostgresEventStore(pool);
+  for (let round = 0; round < 10; round++) {
+    const identity = `event-${round}`;
+    await store.open(identity, start, arrival);
+    const marks = await Promise.all(Array.from({ length: 5 }, () => store.markKnocked(identity, start)));
+    expect(marks.filter((mark) => mark)).toHaveLength(1);
+  }
+});
+
+// intents/work-item-108.md, check 4
+test("two calls with one result give one message", async () => {
+  const { pool } = await open();
+  const store = new PostgresEventStore(pool);
+  for (let round = 0; round < 10; round++) {
+    const identity = `event-${round}`;
+    await store.open(identity, start, arrival);
+    const states = await Promise.all(Array.from({ length: 5 }, () => store.markResult(identity, start)));
+    expect(states.filter((state) => state === "waiting")).toHaveLength(1);
+    expect(states.filter((state) => state === "has result")).toHaveLength(4);
+  }
+});
+
+// intents/work-item-108.md, check 5
+test("a new store on the same database sees the events and the steps of before", async () => {
+  const first = await open();
+  const store = new PostgresEventStore(first.pool);
+  await store.open("event-1", start, arrival);
+  await store.open("event-2", start, arrival);
+  await store.addStep("event-1", start, { call: "one", output: "1" });
+  await store.addStep("event-1", start, { call: "two", output: "" });
+  await store.markKnocked("event-2", start);
+  await store.markResult("event-2", start);
+  await first.pool.end();
+  pools.splice(pools.indexOf(first.pool), 1);
+
+  const second = new PostgresEventStore((await open(first.url)).pool);
+  expect(await second.openEvents()).toEqual([
+    { identity: "event-1", startTime: start },
+    { identity: "event-2", startTime: start },
+  ]);
+  expect(await second.steps("event-1", start)).toEqual([
+    { call: "one", output: "1" },
+    { call: "two", output: "" },
+  ]);
+  expect(await second.waitingSince(new Date())).toEqual([{ identity: "event-1", startTime: start }]);
+  expect(await second.markResult("event-2", start)).toBe("has result");
+  expect(await second.open("event-1", start, arrival)).toBe(false);
+});
+
+// intents/work-item-108.md, check 6
+test("a read names the team and sees only its rows", async () => {
+  const { pool } = await open();
+  const mine = new PostgresEventStore(pool, FIRST_TEAM);
+  const other = new PostgresEventStore(pool, "another");
+  await mine.open("event-1", start, arrival);
+  await mine.addStep("event-1", start, { call: "a", output: "b" });
+  expect(await other.openEvents()).toEqual([]);
+  expect(await other.steps("event-1", start)).toEqual([]);
+  expect(await other.waitingSince(new Date())).toEqual([]);
+  expect(await other.markResult("event-1", start)).toBe("unknown");
+  expect(await other.open("event-1", start, arrival)).toBe(true);
+  const teams = await pool.query<{ team: string }>("SELECT team FROM events ORDER BY team");
+  expect(teams.rows.map((row) => row.team)).toEqual(["another", FIRST_TEAM]);
+  expect(await mine.markResult("event-1", start)).toBe("waiting");
+});
+
+// intents/work-item-108.md, check 7
+test("the migrations run in order and only once", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-migrations-"));
+  try {
+    await mkdir(folder, { recursive: true });
+    // The names sort as 1, 2, 10: a sort of the text would put 10 before 2 only with no leading zeros.
+    await writeFile(join(folder, "002-second.sql"), "INSERT INTO log (note) VALUES ('second');");
+    await writeFile(join(folder, "001-first.sql"), "CREATE TABLE log (id serial PRIMARY KEY, note text);");
+    await writeFile(join(folder, "010-third.sql"), "INSERT INTO log (note) VALUES ('third');");
+    const { pool } = await open();
+    await pool.query("DROP TABLE IF EXISTS schema_migrations");
+    await migrate(pool, folder);
+    // Two starts at the same moment, and one later: no file runs again.
+    await Promise.all([migrate(pool, folder), migrate(pool, folder)]);
+    await migrate(pool, folder);
+    const notes = await pool.query<{ note: string }>("SELECT note FROM log ORDER BY id");
+    expect(notes.rows.map((row) => row.note)).toEqual(["second", "third"]);
+    const ran = await pool.query<{ name: string }>("SELECT name FROM schema_migrations ORDER BY name");
+    expect(ran.rows.map((row) => row.name)).toEqual(["001-first.sql", "002-second.sql", "010-third.sql"]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a new database gets the tables of the repository from its first start", async () => {
+  const { pool, url } = await open();
+  const tables = await pool.query<{ table_name: string }>(
+    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
+  );
+  expect(tables.rows.map((row) => row.table_name)).toEqual(["events", "schema_migrations", "sessions", "steps"]);
+  // A second start on the same database changes nothing.
+  await (await open(url)).pool.query("SELECT 1");
+});

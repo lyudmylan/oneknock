@@ -8,6 +8,8 @@ export interface Settings {
   configFile: string | undefined;
   /** The limit of the wait for a running check at the stop, in milliseconds. */
   stopWaitMs: number;
+  /** The address of the PostgreSQL database; without it the stores live in memory. It may hold a password: never write it out. */
+  databaseUrl: string | undefined;
   /** The tokens that oneknock knows. Each one belongs to the first team. */
   tokens: string[];
 }
@@ -39,12 +41,14 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
   }
   const host = env["ONEKNOCK_HOST"];
   const tokens = readTokens(env["ONEKNOCK_TOKENS"]);
+  const databaseUrl = env["ONEKNOCK_DATABASE_URL"];
   return {
     recordFile,
     port,
     host: host === undefined || host === "" ? "127.0.0.1" : host,
     configFile: configFile === undefined || configFile === "" ? undefined : configFile,
     stopWaitMs,
+    databaseUrl: databaseUrl === undefined || databaseUrl === "" ? undefined : databaseUrl,
     tokens,
   };
 }

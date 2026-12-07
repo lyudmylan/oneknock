@@ -15,8 +15,17 @@ test("the settings have their defaults", () => {
     host: "127.0.0.1",
     configFile: undefined,
     stopWaitMs: 5000,
+    databaseUrl: undefined,
     tokens: [TOKEN],
   });
+});
+
+// intents/work-item-108.md, check 10
+test("the address of the database is optional", () => {
+  const url = "postgres://oneknock:secret@db.example:5432/oneknock";
+  expect(readSettings({ ...base, ONEKNOCK_DATABASE_URL: url }).databaseUrl).toBe(url);
+  expect(readSettings({ ...base, ONEKNOCK_DATABASE_URL: "" }).databaseUrl).toBeUndefined();
+  expect(readSettings(base).databaseUrl).toBeUndefined();
 });
 
 // intents/work-item-98.md, check 4

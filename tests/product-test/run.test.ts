@@ -3,11 +3,34 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, test } from "vitest";
 
-import { defaultOptions, report, runCommand, runScenarios, type RunOptions, type Scenario } from "../../product-test/run.ts";
+import {
+  defaultOptions,
+  report,
+  runCommand,
+  runScenarios,
+  type DatabaseProvider,
+  type RunOptions,
+  type Scenario,
+} from "../../product-test/run.ts";
+import { startTestPostgres, type TestPostgres } from "../store/postgres-server.ts";
 
 let folder: string;
+
+// The scenarios of the repository that need a database get one from the binaries on the machine, in place of Docker.
+let testServer: TestPostgres | undefined;
+const localDatabase: DatabaseProvider = {
+  async start() {
+    testServer ??= await startTestPostgres();
+    return { url: await testServer.newDatabase(), async stop() {} };
+  },
+};
+const repositoryOptions: RunOptions = { ...defaultOptions, database: localDatabase };
+
+afterAll(async () => {
+  await testServer?.stop();
+});
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "oneknock-product-test-unit-"));
@@ -251,8 +274,8 @@ process.on("SIGTERM", () => process.exit(0));
 });
 
 // intents/product-test.md, check 2
-test("the two first scenarios pass", { timeout: 60_000 }, async () => {
-  const results = await runScenarios(defaultOptions);
+test("the two first scenarios pass", { timeout: 120_000 }, async () => {
+  const results = await runScenarios(repositoryOptions);
   const first = results.filter((result) =>
     ["01-urgent-event-knock.json", "02-not-urgent-no-message.json"].includes(result.file),
   );
@@ -454,9 +477,9 @@ test("a scenario with a token that is not known is checked", { timeout: 60_000 }
   expect(answered[0]?.reason).toContain("got the answer 200, not 401");
 });
 
-test("the command passes on the scenarios of the repository", { timeout: 60_000 }, async () => {
+test("the command passes on the scenarios of the repository", { timeout: 120_000 }, async () => {
   const lines: string[] = [];
-  expect(await runCommand(defaultOptions, (line) => lines.push(line))).toBe(0);
+  expect(await runCommand(repositoryOptions, (line) => lines.push(line))).toBe(0);
   const files = (await readdir(defaultOptions.scenariosDir)).filter((name) => name.endsWith(".json"));
   expect(lines).toHaveLength(files.length);
   expect(lines.every((line) => line.includes("passed"))).toBe(true);
@@ -499,4 +522,91 @@ process.on("SIGTERM", () => process.exit(0));
   ]);
   const results = await runScenarios(options(dir, { command }));
   expect(results.map((result) => result.reason)).toEqual([undefined, undefined]);
+});
+
+// intents/work-item-108.md, check 13
+test("a scenario that needs the database gets its address and the database is removed at the end", async () => {
+  const source = `
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+const status = Number(process.env.MY_STATUS ?? "200");
+const server = createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    appendFileSync(process.env.ONEKNOCK_RECORD_FILE, JSON.stringify({
+      level: "quiet message", identity: process.env.ONEKNOCK_DATABASE_URL ?? "none", startTime: String(process.pid), rule: "r",
+    }) + "\\n");
+    res.writeHead(status); res.end("{}");
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("oneknock listens on http://127.0.0.1:" + server.address().port);
+});
+process.on("SIGTERM", () => process.exit(0));
+`;
+  const command = await scriptCommand("database.mjs", source);
+  const log: string[] = [];
+  const database: DatabaseProvider = {
+    async start() {
+      log.push("start");
+      return { url: "postgres://example/db", async stop() { log.push("stop"); } };
+    },
+  };
+  const dir = await scenarioFolder([
+    { name: "needs", database: true, events: [event("a", false)], messages: [] } as Scenario,
+    { name: "needs none", events: [event("a", false)], messages: [] } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir, { command, database }));
+  // The first scenario reads the address in the message of its process; the known answer is empty, so it differs.
+  expect(results[0]?.actual.map((message) => message.identity)).toEqual(["postgres://example/db"]);
+  expect(results[1]?.actual.map((message) => message.identity)).toEqual(["none"]);
+  expect(log).toEqual(["start", "stop"]);
+
+  // A failed scenario removes its database too.
+  log.length = 0;
+  const failing = await scenarioFolder([
+    { name: "fails", database: true, settings: { MY_STATUS: "500" }, events: [event("a", false)], messages: [] } as Scenario,
+  ]);
+  const failed = await runScenarios(options(failing, { command, database }));
+  expect(failed[0]?.passed).toBe(false);
+  expect(log).toEqual(["start", "stop"]);
+
+  // A database that does not start fails the scenario, with its reason.
+  const broken: DatabaseProvider = {
+    async start() {
+      throw new Error("no container");
+    },
+  };
+  const none = await runScenarios(options(failing, { command, database: broken }));
+  expect(none[0]?.reason).toContain("no container");
+});
+
+// intents/work-item-108.md, check 12
+test("a restart step stops the process and starts a new one", async () => {
+  const source = `
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+const server = createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    appendFileSync(process.env.ONEKNOCK_RECORD_FILE, JSON.stringify({
+      level: "quiet message", identity: String(process.pid), startTime: "s", rule: "r",
+    }) + "\\n");
+    res.writeHead(200); res.end("{}");
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("oneknock listens on http://127.0.0.1:" + server.address().port);
+});
+process.on("SIGTERM", () => process.exit(0));
+`;
+  const command = await scriptCommand("restart.mjs", source);
+  const call = { path: "/events", body: event("a", false) };
+  const dir = await scenarioFolder([
+    { name: "restart", steps: [call, { restart: true }, call], messages: [] } as Scenario,
+  ]);
+  const results = await runScenarios(options(dir, { command }));
+  const pids = results[0]?.actual.map((message) => message.identity) ?? [];
+  expect(pids).toHaveLength(2);
+  expect(pids[0]).not.toBe(pids[1]);
 });
