@@ -192,6 +192,29 @@ does not prove: how a new model or a new instruction would judge. When the model
 differs from the one in the row, the output says that the judgement needs a new call, which is an evaluation, and
 it gives no action of now.
 
+## Install with Docker Compose
+
+One Docker Compose file holds oneknock and PostgreSQL. It needs Docker with Compose.
+
+1. Copy `example.env` to `.env`.
+2. In `.env`, replace each `change-me` value: the token in `ONEKNOCK_TOKENS` (at least 16 characters) and
+   `POSTGRES_PASSWORD`. Use only letters and digits in the password: the compose file puts it into the
+   database address without encoding.
+3. Start the two parts: `docker compose up -d`. The first start builds the image. oneknock waits for the
+   database for up to `ONEKNOCK_DATABASE_WAIT_MS` (default 30000).
+4. Send an event with the token:
+   `curl -X POST http://127.0.0.1:8080/events -H "Authorization: Bearer <token>" -d '{"state":"open","identity":"event-1","startTime":"2026-11-20T08:00:00Z","urgent":true}'`
+5. Stop the two parts: `docker compose down`.
+
+The data of PostgreSQL lives in the volume `postgres-data`, and the record file of the recording channel in the
+volume `oneknock-data`. Both survive `docker compose down` and a new `docker compose up -d`;
+`docker compose down -v` removes them. The check `node deploy/check.ts` installs oneknock in a temporary
+project, sends one event, shows that the open event survives a stop and a start, and removes everything.
+
+The installation does not give an encrypted connection to oneknock, and no proxy. The port of oneknock is
+published on the loopback address of the host only. There is no published image: Compose builds it from the
+`Dockerfile`.
+
 ## How oneknock is built
 
 oneknock is built with [Charter](https://github.com/lyudmylan/charter).

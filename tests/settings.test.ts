@@ -15,6 +15,7 @@ test("the settings have their defaults", () => {
     host: "127.0.0.1",
     configFile: undefined,
     stopWaitMs: 5000,
+    databaseWaitMs: 30000,
     databaseUrl: undefined,
     tokens: [TOKEN],
   });
@@ -97,6 +98,18 @@ test("the limit of the stop wait has a default and refuses a wrong value", () =>
   expect(read("1500")).toBe(1500);
   for (const text of ["1.5", "-5", "abc", " ", "1e3", "99999999999999999999"]) {
     expect(() => read(text)).toThrow("ONEKNOCK_STOP_WAIT_MS");
+  }
+});
+
+// intents/work-item-112.md, check 4
+test("the wait for the database has a default and a check", () => {
+  const read = (value?: string) => readSettings({ ...base, ONEKNOCK_DATABASE_WAIT_MS: value }).databaseWaitMs;
+  expect(read()).toBe(30000);
+  expect(read("")).toBe(30000);
+  expect(read("0")).toBe(0);
+  expect(read("1500")).toBe(1500);
+  for (const text of ["1.5", "-5", "abc", " ", "1e3", "99999999999999999999"]) {
+    expect(() => read(text)).toThrow("ONEKNOCK_DATABASE_WAIT_MS");
   }
 });
 

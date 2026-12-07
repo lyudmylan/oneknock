@@ -136,6 +136,8 @@ minutes. A second use case comes later.
   limit and at the result with rules, and a result that no rule decides goes to the model of the
   configuration (the kinds `stored`, `jev` and `claude`). It keeps the steps of the agent for each event, and a knock that
   comes from a result, or from the time limit, holds them. The rest is not built yet.
+- The installation: a team installs oneknock in its own environment with one Docker Compose file, which holds
+  oneknock and PostgreSQL, so the open events survive a restart.
 - The replay is a command, `node src/replay.ts`. A person who changes a rule or the threshold runs it to see
   what each judgement of the record gives now. It reads the rows of one team, applies the rules and the
   threshold of today to the saved output of the model, and prints the action of then and the action of now,

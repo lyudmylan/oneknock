@@ -8,6 +8,8 @@ export interface Settings {
   configFile: string | undefined;
   /** The limit of the wait for a running check at the stop, in milliseconds. */
   stopWaitMs: number;
+  /** The limit of the wait for the database at the start, in milliseconds; 0 gives one try only. */
+  databaseWaitMs: number;
   /** The address of the PostgreSQL database; without it the stores live in memory. It may hold a password: never write it out. */
   databaseUrl: string | undefined;
   /** The tokens that oneknock knows. Each one belongs to the first team. */
@@ -39,6 +41,14 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
       throw new Error(`ONEKNOCK_STOP_WAIT_MS is not a whole number of milliseconds: ${waitText}`);
     }
   }
+  const databaseWaitText = env["ONEKNOCK_DATABASE_WAIT_MS"];
+  let databaseWaitMs = 30000;
+  if (databaseWaitText !== undefined && databaseWaitText !== "") {
+    databaseWaitMs = /^[0-9]+$/.test(databaseWaitText) ? Number(databaseWaitText) : Number.NaN;
+    if (!Number.isSafeInteger(databaseWaitMs)) {
+      throw new Error(`ONEKNOCK_DATABASE_WAIT_MS is not a whole number of milliseconds: ${databaseWaitText}`);
+    }
+  }
   const host = env["ONEKNOCK_HOST"];
   const tokens = readTokens(env["ONEKNOCK_TOKENS"]);
   const databaseUrl = env["ONEKNOCK_DATABASE_URL"];
@@ -48,6 +58,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     host: host === undefined || host === "" ? "127.0.0.1" : host,
     configFile: configFile === undefined || configFile === "" ? undefined : configFile,
     stopWaitMs,
+    databaseWaitMs,
     databaseUrl: databaseUrl === undefined || databaseUrl === "" ? undefined : databaseUrl,
     tokens,
   };
