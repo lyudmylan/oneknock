@@ -363,6 +363,61 @@ test("the ntfy channel kind and the server are checked", async () => {
   }
 });
 
+// intents/work-item-107.md, check 11
+test("the model of the kind claude is checked by its options", async () => {
+  const claude = (options: Record<string, unknown> = {}, values: Record<string, unknown> = {}): Record<string, unknown> => ({
+    kind: "claude",
+    options: { model: "claude-haiku-5-5", inputPricePerMillion: 0.1, outputPricePerMillion: 0.5, ...options },
+    instruction: "Judge whether a person is needed.",
+    threshold: 0.6,
+    timeLimitMs: 2000,
+    ...values,
+  });
+  const read = (model: unknown) => withFile(JSON.stringify({ model }), (path) => readConfiguration(path));
+  const message = (model: unknown) =>
+    withFile(JSON.stringify({ model }), (path) => {
+      try {
+        readConfiguration(path);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return "";
+    });
+  const good = await read(claude());
+  expect(good.modelKind).toBe("claude");
+  expect(good.model?.threshold).toBe(0.6);
+  expect(good.model?.timeLimitMs).toBe(2000);
+  expect((await read(claude({ inputPricePerMillion: 0, outputPricePerMillion: 0 }))).modelKind).toBe("claude");
+  // The kind jev keeps its options.
+  const jev = await read({
+    kind: "jev",
+    options: { model: "jev-1.14.0", url: "https://jev.example.test/v1/systemone", inputPricePerMillion: 0.042 },
+    instruction: "i",
+    threshold: 0.5,
+    timeLimitMs: 100,
+  });
+  expect(jev.modelKind).toBe("jev");
+  const wrong: [string, unknown][] = [
+    ["model.options.model", claude({ model: "" })],
+    ["model.options.model", claude({ model: undefined })],
+    ["model.options.model", claude({ model: 5 })],
+    ["model.options.inputPricePerMillion", claude({ inputPricePerMillion: -1 })],
+    ["model.options.inputPricePerMillion", claude({ inputPricePerMillion: "0.1" })],
+    ["model.options.inputPricePerMillion", claude({ inputPricePerMillion: undefined })],
+    ["model.options.outputPricePerMillion", claude({ outputPricePerMillion: -1 })],
+    ["model.options.outputPricePerMillion", claude({ outputPricePerMillion: undefined })],
+    ["model.options.url", claude({ url: "https://x.example.test" })],
+    ["model.options.file", claude({ file: "x" })],
+    ["model.options.apiKey", claude({ apiKey: "x" })],
+    ["model.threshold", claude({}, { threshold: 2 })],
+    ["model.timeLimitMs", claude({}, { timeLimitMs: 0 })],
+    ["model.instruction", claude({}, { instruction: "" })],
+  ];
+  for (const [field, model] of wrong) {
+    expect(await message(model), field).toContain(field);
+  }
+});
+
 // intents/work-item-106.md, check 11
 test("the model of the kind jev is checked by its options", async () => {
   const jev = (options: Record<string, unknown> = {}, values: Record<string, unknown> = {}): Record<string, unknown> => ({

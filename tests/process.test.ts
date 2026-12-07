@@ -383,6 +383,47 @@ test("the kind ntfy starts with a topic and ends with the exit code 1 and the va
   }
 }, 30000);
 
+// intents/work-item-107.md, check 12
+test("oneknock does not start with the kind claude and no key of Claude, or a wrong one", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  try {
+    const configFile = join(folder, "configuration.json");
+    await writeFile(
+      configFile,
+      JSON.stringify({
+        model: {
+          kind: "claude",
+          options: { model: "claude-haiku-5-5", inputPricePerMillion: 0.1, outputPricePerMillion: 0.5 },
+          instruction: "Judge whether a person is needed.",
+          threshold: 0.6,
+          timeLimitMs: 2000,
+        },
+      }),
+      "utf8",
+    );
+    const secret = "secret key with spaces";
+    for (const key of [undefined, secret]) {
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        ONEKNOCK_RECORD_FILE: join(folder, "messages.jsonl"),
+        ONEKNOCK_TOKENS: TOKEN,
+        ONEKNOCK_CONFIG_FILE: configFile,
+      };
+      delete env["ONEKNOCK_CLAUDE_API_KEY"];
+      if (key !== undefined) {
+        env["ONEKNOCK_CLAUDE_API_KEY"] = key;
+      }
+      const result = spawnSync("node", ["src/main.ts"], { cwd: root, env, encoding: "utf8", timeout: SPAWN_TIMEOUT_MS });
+      expect(result.status).toBe(1);
+      const output = result.stdout + result.stderr;
+      expect(output).toContain("ONEKNOCK_CLAUDE_API_KEY");
+      expect(output).not.toContain(secret);
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 30000);
+
 // intents/work-item-106.md, check 12
 test("oneknock does not start with the kind jev and no key of Jev, or a wrong one", async () => {
   const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));

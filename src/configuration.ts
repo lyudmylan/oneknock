@@ -12,7 +12,7 @@ import { alertmanagerFormat } from "./format/alertmanager.ts";
 import type { EventFormat } from "./format/event-format.ts";
 import { folderKnowledge } from "./knowledge/folder.ts";
 import { buildModel, MODEL_KINDS } from "./model/index.ts";
-import { readJevKey } from "./settings.ts";
+import { readClaudeKey, readJevKey } from "./settings.ts";
 
 /** What the process needs from the file, as data. */
 export interface Configuration {
@@ -193,6 +193,15 @@ function readModel(item: unknown, field: string): { setting: ModelSetting; kind:
     if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
       throw fault(`${field}.options.inputPricePerMillion`, "must be a number of US dollars of at least 0");
     }
+  } else if (kind === "claude") {
+    onlyKeys(options, ["model", "inputPricePerMillion", "outputPricePerMillion"], `${field}.options`);
+    readText(options["model"], `${field}.options.model`);
+    for (const name of ["inputPricePerMillion", "outputPricePerMillion"]) {
+      const price = options[name];
+      if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
+        throw fault(`${field}.options.${name}`, "must be a number of US dollars of at least 0");
+      }
+    }
   } else {
     onlyKeys(options, ["file"], `${field}.options`);
     readText(options["file"], `${field}.options.file`);
@@ -209,10 +218,14 @@ function readModel(item: unknown, field: string): { setting: ModelSetting; kind:
   let model;
   try {
     // The key is read when a call starts; `src/main.ts` checks it at the start of the process.
-    model = buildModel(kind, options, { instruction, timeLimitMs: limit, apiKey: () => readJevKey(process.env) });
+    model = buildModel(kind, options, {
+      instruction,
+      timeLimitMs: limit,
+      apiKey: () => (kind === "claude" ? readClaudeKey(process.env) : readJevKey(process.env)),
+    });
   } catch (error) {
     const detail = error instanceof Error ? error.message : "error";
-    throw kind === "jev"
+    throw kind === "jev" || kind === "claude"
       ? fault(`${field}.options`, `cannot build the model (${detail})`)
       : fault(`${field}.options.file`, `names a file that the model cannot use (${detail})`);
   }
