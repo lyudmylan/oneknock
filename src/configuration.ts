@@ -211,7 +211,10 @@ function readModel(item: unknown, field: string): { setting: ModelSetting; kind:
     // The key is read when a call starts; `src/main.ts` checks it at the start of the process.
     model = buildModel(kind, options, { instruction, timeLimitMs: limit, apiKey: () => readJevKey(process.env) });
   } catch (error) {
-    throw fault(`${field}.options.file`, `names a file that the model cannot use (${error instanceof Error ? error.message : "error"})`);
+    const detail = error instanceof Error ? error.message : "error";
+    throw kind === "jev"
+      ? fault(`${field}.options`, `cannot build the model (${detail})`)
+      : fault(`${field}.options.file`, `names a file that the model cannot use (${detail})`);
   }
   return { setting: { model, instruction, threshold, timeLimitMs: limit }, kind };
 }

@@ -32,11 +32,11 @@ Intent: `intents/work-item-106.md`, checks 1 to 17 (check 18 is the manual call 
 - `src/model/jev.ts` (new), `src/model/index.ts`, `src/configuration.ts`, `src/settings.ts`, `src/main.ts`
 - `README.md`, `docs/product.md`, `docs/architecture.md`
 - `tests/model/jev.test.ts` (new), `tests/model/jev/*.json` (new stored answers), `tests/configuration.test.ts`,
-  `tests/settings.test.ts`, `tests/on-call/defaults.test.ts`
+  `tests/settings.test.ts`, `tests/process.test.ts`, `tests/on-call/defaults.test.ts`
 
 ## Tests
 
 - `tests/model/jev.test.ts`: checks 1 to 10, with stored answers and a `node:http` server in the process.
-- `tests/configuration.test.ts`: check 11. `tests/settings.test.ts`: check 12.
+- `tests/configuration.test.ts`: check 11. `tests/settings.test.ts`: check 12; `tests/process.test.ts` starts the process with the kind `jev` and a missing or wrong key: exit code 1.
 - `tests/on-call/defaults.test.ts`: check 14. Check 13 holds with the existing tests (no new import in the core).
 - Check 15: `node product-test/run.ts` unchanged.

@@ -113,7 +113,7 @@ minutes. A second use case comes later.
   records each judgement with its cost. Its code has no on-call term in it and uses nothing from a use
   case, and a test checks this. Its first code judges an event with one rule, and it judges at the time
   limit and at the result with rules, and a result that no rule decides goes to the model of the
-  configuration (the kind `stored` today; a model over the network is not built yet). It keeps the steps of the agent for each event, and a knock that
+  configuration (the kinds `stored` and `jev`). It keeps the steps of the agent for each event, and a knock that
   comes from a result, or from the time limit, holds them. The rest is not built yet.
 - The on-call use case holds the default rules, the default model with its instruction and its
   threshold, the template of alert rules, the lab scenarios and the results. Today it holds one thing: the
