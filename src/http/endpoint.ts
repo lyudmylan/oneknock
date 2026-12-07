@@ -201,7 +201,7 @@ async function checkToken(
     return { problem: "no token" };
   }
   // Hashes have equal length, so the comparison takes the same time for each place of a difference.
-  // Each known token is compared, those of the setting and the stored ones: the loop does not stop at the first match.
+  // Each token of the setting is compared, and the loop does not stop at the first match.
   const sent = digest(found[1]);
   let team: string | undefined;
   for (const hash of known) {
@@ -209,9 +209,10 @@ async function checkToken(
       team = FIRST_TEAM;
     }
   }
-  // A stored token is found by its hash: one indexed row, so an unknown token costs one lookup, not a read of all rows.
-  const row = stored === undefined ? undefined : await stored.find(sent.toString("hex"));
-  if (row !== undefined && team === undefined) {
+  // A stored token is found by a lookup on its hash, not by a comparison in constant time: the key is the SHA-256 of the sent token,
+  // so a difference of time tells nothing about a stored token. The lookup runs only when no token of the setting matched.
+  const row = stored === undefined || team !== undefined ? undefined : await stored.find(sent.toString("hex"));
+  if (row !== undefined) {
     team = row.team;
   }
   return team === undefined ? { problem: "unknown token" } : { team };

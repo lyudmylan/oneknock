@@ -4,14 +4,14 @@ Intent: `intents/work-item-114.md`, checks 1 to 11.
 
 ## Steps
 
-1. Add `src/store/token-store.ts`: the interface `TokenStore` (`add`, `all`, `makings`, `forTeam`), `hashToken`
+1. Add `src/store/token-store.ts`: the interface `TokenStore` (`add`, `find`, `all`, `makings`, `forTeam`), `hashToken`
    (SHA-256, hex), `MemoryTokenStore` and `PostgresTokenStore`. A row holds the hash, the team, the sender and the
    time; never the token. `add` also writes one row of the record of the making (time, team, sender) in the same
-   statement. `all` gives the rows of every team, because the check of a call must find a token of any team.
+   statement. `find` gives the row of one hash, of any team, because the check of a call must find a token of any team; `all` is for the tests.
 2. Add the migration `src/store/migrations/005-tokens.sql`: the tables `tokens` and `token_makings`.
-3. `src/http/endpoint.ts`: the check of the token becomes async and gives the team of the token. Each known hash,
-   of the setting (team `FIRST_TEAM`) and stored, is compared with `timingSafeEqual`, with no stop at the first
-   match. A new option `tokenStore`; the team and the store go to `handleMcp`. The line, the row of a rejected
+3. `src/http/endpoint.ts`: the check of the token becomes async and gives the team of the token. Each hash of the setting
+   (team `FIRST_TEAM`) is compared with `timingSafeEqual`, with no stop at the first match; a stored token is found
+   by `find` on its hash, only when no token of the setting matched. A new option `tokenStore`; the team and the store go to `handleMcp`. The line, the row of a rejected
    call and the 401 stay as they were and hold no token.
 4. `src/mcp/server.ts`: the tool `create_token` (input `sender`: `detector` or `agent`). It makes 32 random bytes
    as the token, stores the hash for the team of the calling token, and gives the token one time in its answer.

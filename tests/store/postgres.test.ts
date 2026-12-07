@@ -175,6 +175,8 @@ test("a stored token is valid after a restart", async () => {
 
   const second = new PostgresTokenStore((await open(first.url)).pool);
   expect(await second.all()).toEqual([{ hash: hashToken(token), team: FIRST_TEAM, sender: "detector", at }]);
+  expect((await second.find(hashToken(token)))?.sender).toBe("detector");
+  expect(await second.find(hashToken("an-unknown-token"))).toBeUndefined();
   expect(await second.makings()).toEqual([{ team: FIRST_TEAM, at, sender: "detector" }]);
   expect(await second.forTeam("another").makings()).toEqual([]);
   // The database holds the hash only.
