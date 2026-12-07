@@ -1,6 +1,8 @@
 // oneknock as a process: `node src/main.ts`.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -311,6 +313,72 @@ test("the time limit comes from the configuration file", async () => {
     expect(messages.map((message) => message.level)).toEqual(["knock"]);
   } finally {
     child.kill("SIGKILL");
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 30000);
+
+// intents/work-item-105.md, check 9
+test("the kind ntfy starts with a topic and ends with the exit code 1 and the variable name without one", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  const received: string[] = [];
+  const ntfy = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      received.push(Buffer.concat(chunks).toString("utf8"));
+      response.statusCode = 200;
+      response.end('{"id":"x","time":1}');
+    });
+  });
+  await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
+  try {
+    const ntfyPort = (ntfy.address() as AddressInfo).port;
+    const configFile = join(folder, "configuration.json");
+    await writeFile(
+      configFile,
+      JSON.stringify({ channel: { kind: "ntfy", server: `http://127.0.0.1:${ntfyPort}` }, channelTimeLimitMs: 5000 }),
+      "utf8",
+    );
+    const base: Record<string, string | undefined> = {
+      ...process.env,
+      ONEKNOCK_RECORD_FILE: join(folder, "messages.jsonl"),
+      ONEKNOCK_PORT: "0",
+      ONEKNOCK_TOKENS: TOKEN,
+      ONEKNOCK_CONFIG_FILE: configFile,
+    };
+    delete base["ONEKNOCK_NTFY_TOPIC"];
+    const missing = spawnSync("node", ["src/main.ts"], { cwd: root, env: base, encoding: "utf8", timeout: SPAWN_TIMEOUT_MS });
+    expect(missing.status).toBe(1);
+    expect(missing.stdout + missing.stderr).toContain("ONEKNOCK_NTFY_TOPIC");
+
+    const child = spawn("node", ["src/main.ts"], { cwd: root, env: { ...base, ONEKNOCK_NTFY_TOPIC: "test-topic-0123" } });
+    try {
+      const address = await new Promise<string>((resolve, reject) => {
+        let output = "";
+        child.stdout.on("data", (chunk: Buffer) => {
+          output += chunk.toString();
+          const found = /(http:\/\/\S+)\s*$/m.exec(output);
+          if (found?.[1] !== undefined) {
+            resolve(found[1]);
+          }
+        });
+        child.on("error", reject);
+        child.on("exit", () => reject(new Error(`the process ended early: ${output}`)));
+      });
+      const response = await fetch(`${address}/events`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify({ state: "open", identity: "event-1", startTime: "2026-11-20T08:00:00Z", urgent: true }),
+      });
+      expect(response.status).toBe(200);
+      expect(received).toHaveLength(1);
+      expect(JSON.parse(received[0] as string)).toMatchObject({ topic: "test-topic-0123", priority: 5 });
+    } finally {
+      child.kill("SIGKILL");
+    }
+  } finally {
+    ntfy.closeAllConnections();
+    await new Promise<void>((resolve) => ntfy.close(() => resolve()));
     await rm(folder, { recursive: true, force: true });
   }
 }, 30000);

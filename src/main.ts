@@ -4,13 +4,14 @@ import type { AddressInfo } from "node:net";
 
 import type { Channel } from "./core/channel.ts";
 import { BarkChannel } from "./channel/bark.ts";
+import { NtfyChannel } from "./channel/ntfy.ts";
 import { RecordingChannel } from "./channel/recording.ts";
 import { RetryChannel } from "./channel/retry.ts";
 import { readConfiguration, type Configuration } from "./configuration.ts";
 import { MemoryCostSum } from "./cost/memory.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
 import { createEndpoint } from "./http/endpoint.ts";
-import { readBarkSettings, readSettings, type Settings } from "./settings.ts";
+import { readBarkSettings, readNtfySettings, readSettings, type Settings } from "./settings.ts";
 import { MemoryEventStore } from "./store/memory.ts";
 import { startTimeLimitChecks, waitForChecks } from "./time-limit-checks.ts";
 
@@ -23,6 +24,9 @@ try {
   if (configuration.channel.kind === "bark") {
     // The device key and the key of the encryption are settings of the process, never of the file.
     inner = new BarkChannel({ server: configuration.channel.server, ...readBarkSettings(process.env) });
+  } else if (configuration.channel.kind === "ntfy") {
+    // The topic and the token are settings of the process, never of the file.
+    inner = new NtfyChannel({ server: configuration.channel.server, ...readNtfySettings(process.env) });
   } else {
     inner = new RecordingChannel(settings.recordFile);
   }

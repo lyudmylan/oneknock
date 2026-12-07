@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { KnowledgeSource, ModelSetting } from "./core/model.ts";
 import type { Action, EventValue, Rule } from "./core/rule.ts";
 import { DEFAULT_BARK_SERVER } from "./channel/bark.ts";
+import { DEFAULT_NTFY_SERVER } from "./channel/ntfy.ts";
 import { alertmanagerFormat } from "./format/alertmanager.ts";
 import type { EventFormat } from "./format/event-format.ts";
 import { folderKnowledge } from "./knowledge/folder.ts";
@@ -34,8 +35,8 @@ export interface Configuration {
   channel: ChannelSetting;
 }
 
-/** The channel of the file: the recording channel, or Bark with the address of its server. */
-export type ChannelSetting = { kind: "recording" } | { kind: "bark"; server: string };
+/** The channel of the file: the recording channel, or Bark or ntfy with the address of its server. */
+export type ChannelSetting = { kind: "recording" } | { kind: "bark"; server: string } | { kind: "ntfy"; server: string };
 
 /** The default file of the on-call use case, by a path from the location of this module. */
 export const DEFAULT_CONFIGURATION_FILE = fileURLToPath(new URL("../on-call/configuration.json", import.meta.url));
@@ -141,11 +142,12 @@ function readChannel(item: unknown, field: string): ChannelSetting {
     onlyKeys(item, ["kind"], field);
     return { kind };
   }
-  if (kind !== "bark") {
-    throw fault(`${field}.kind`, 'must be "recording" or "bark"');
+  if (kind !== "bark" && kind !== "ntfy") {
+    throw fault(`${field}.kind`, 'must be "recording", "bark" or "ntfy"');
   }
   onlyKeys(item, ["kind", "server"], field);
-  const server = Object.hasOwn(item, "server") ? readText(item["server"], `${field}.server`) : DEFAULT_BARK_SERVER;
+  const fallback = kind === "bark" ? DEFAULT_BARK_SERVER : DEFAULT_NTFY_SERVER;
+  const server = Object.hasOwn(item, "server") ? readText(item["server"], `${field}.server`) : fallback;
   let address: URL;
   try {
     address = new URL(server);

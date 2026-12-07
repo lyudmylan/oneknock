@@ -180,3 +180,37 @@ test("the documents say what a push through bark holds", () => {
     expect(section, text).toContain(text);
   }
 });
+
+// intents/work-item-105.md, check 10
+test("the default configuration holds no setting of the ntfy channel", () => {
+  const text = readFileSync(join(root, "on-call", "configuration.json"), "utf8");
+  expect(text).not.toMatch(/ntfy|topic|token/i);
+  const file = JSON.parse(text) as Record<string, unknown>;
+  expect(file["channel"] === undefined || (file["channel"] as { kind: string }).kind === "recording").toBe(true);
+});
+
+// intents/work-item-105.md, check 13
+test("the documents say what a push through ntfy holds", () => {
+  const product = readFileSync(join(root, "docs", "product.md"), "utf8");
+  const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  for (const text of [product, architecture]) {
+    expect(text).toContain("`ONEKNOCK_NTFY_TOPIC`");
+    expect(text).toContain("`ONEKNOCK_NTFY_TOKEN`");
+    expect(text).toContain("the app ntfy");
+    expect(text).toMatch(/does not\s+encrypt/);
+    expect(text).toMatch(/no\s+evidence/);
+    expect(text).toMatch(/priority\s+5/);
+    expect(text).toMatch(/priority\s+2/);
+  }
+  const channel = architecture.split("\n").find((line) => line.startsWith("| Channel |"));
+  expect(channel).toContain("`NtfyChannel`");
+  expect(channel).toContain("`src/channel/ntfy.ts`");
+  const start = readme.indexOf("## Connect an Android phone");
+  expect(start).toBeGreaterThanOrEqual(0);
+  const next = readme.indexOf("\n## ", start + 1);
+  const section = readme.slice(start, next === -1 ? undefined : next);
+  for (const text of ["ntfy", "ONEKNOCK_NTFY_TOPIC", "ONEKNOCK_NTFY_TOKEN", '"kind": "ntfy"', "password", "long and random"]) {
+    expect(section, text).toContain(text);
+  }
+});
