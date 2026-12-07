@@ -3,7 +3,7 @@
 
 import type { Channel, Message } from "./channel.ts";
 import type { EventStore, StateBeforeResult } from "./event-store.ts";
-import type { ModelOutput, ModelSetting } from "./model.ts";
+import type { KnowledgeFile, ModelOutput, ModelSetting } from "./model.ts";
 
 /** The rule of a quiet message for a result that comes after the event closed. */
 export const CLOSED_BEFORE_RESULT_RULE = "the event closed before the result";
@@ -45,10 +45,19 @@ async function callModel(result: Result, setting: ModelSetting): Promise<ModelOu
   try {
     const call = (async (): Promise<ModelOutput> => {
       try {
+        let knowledge: KnowledgeFile[] = [];
+        if (setting.knowledge !== undefined) {
+          try {
+            knowledge = await setting.knowledge.read();
+          } catch (error) {
+            return { failure: `the knowledge was not read: ${error instanceof Error ? error.message : String(error)}` };
+          }
+        }
         return await setting.model.judge({
           identity: result.identity,
           startTime: result.startTime,
           text: result.text,
+          knowledge,
         });
       } catch (error) {
         return { failure: `the call failed: ${error instanceof Error ? error.message : String(error)}` };

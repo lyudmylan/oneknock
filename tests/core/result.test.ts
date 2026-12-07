@@ -374,6 +374,46 @@ test("a failure of the model gets a knock with its reason", async () => {
   }
 });
 
+// intents/work-item-101.md, checks 4 and 6
+test("knowledge over the limit gets a knock with its reason", async () => {
+  let calls = 0;
+  const model = setting(async () => {
+    calls += 1;
+    return { confidence: 0, output: "", cost: 0 };
+  });
+  model.knowledge = {
+    async read() {
+      throw new Error("the knowledge is over its limit of 10 bytes");
+    },
+  };
+  const { messages, steps } = await judgeWith(model);
+  expect(calls).toBe(0);
+  expect(messages).toEqual([
+    {
+      level: "knock",
+      identity: "event-1",
+      startTime: "2026-11-20T08:00:00Z",
+      rule: "the model gave no judgement: the knowledge was not read: the knowledge is over its limit of 10 bytes",
+      text: "the text of the result",
+      steps: [{ call: "check", output: "ok" }],
+    },
+  ]);
+  expect(steps).toBe(1);
+});
+
+test("with no knowledge setting the model gets no knowledge", async () => {
+  const inputs: unknown[] = [];
+  await judgeWith(
+    setting(async (input) => {
+      inputs.push(input);
+      return { confidence: 0.1, output: "o", cost: 0 };
+    }),
+  );
+  expect(inputs).toEqual([
+    { identity: "event-1", startTime: "2026-11-20T08:00:00Z", text: "the text of the result", knowledge: [] },
+  ]);
+});
+
 test("a result that a rule decides does not call the model", async () => {
   let calls = 0;
   const model = setting(async () => {

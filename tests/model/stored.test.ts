@@ -18,7 +18,7 @@ async function withFile<T>(content: unknown, use: (path: string) => Promise<T> |
   }
 }
 
-const input = (identity: string) => ({ identity, startTime: "2026-11-20T08:00:00Z", text: "text" });
+const input = (identity: string) => ({ identity, startTime: "2026-11-20T08:00:00Z", text: "text", knowledge: [] });
 
 test("the stored model returns the number, the output and the cost from its file", async () => {
   const content = {
