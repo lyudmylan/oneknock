@@ -17,6 +17,7 @@ import type { RejectionRecord } from "./core/rejection-record.ts";
 import { PostgresRejectionRecord } from "./store/rejection-record.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
 import { createEndpoint } from "./http/endpoint.ts";
+import type { JudgementReader } from "./mcp/server.ts";
 import { readBarkSettings, readClaudeKey, readJevKey, readNtfySettings, readSettings, type Settings } from "./settings.ts";
 import type { EventStore } from "./core/event-store.ts";
 import { MemoryEventStore } from "./store/memory.ts";
@@ -59,6 +60,7 @@ let sessions: SessionStore = new MemorySessionStore();
 let pool: Pool | undefined;
 // With no database nothing is recorded, and the sum of the cost lives in memory.
 let record: JudgementRecord | undefined;
+let reader: JudgementReader | undefined;
 let rejections: RejectionRecord | undefined;
 let costs: CostSum = new MemoryCostSum();
 if (settings.databaseUrl !== undefined) {
@@ -70,7 +72,9 @@ if (settings.databaseUrl !== undefined) {
   }
   store = new PostgresEventStore(pool);
   sessions = new PostgresSessionStore(pool);
-  record = new PostgresJudgementRecord(pool);
+  const postgresRecord = new PostgresJudgementRecord(pool);
+  record = postgresRecord;
+  reader = postgresRecord;
   rejections = new PostgresRejectionRecord(pool);
   // The sum of the day comes from the rows of the record, so it survives a restart.
   costs = new PostgresCostSum(pool);
@@ -100,6 +104,7 @@ const server = createEndpoint({
       }),
   costs,
   ...(record === undefined ? {} : { record }),
+  ...(reader === undefined ? {} : { reader }),
   ...(rejections === undefined ? {} : { rejections }),
   tokens: settings.tokens,
 });

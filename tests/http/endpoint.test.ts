@@ -801,3 +801,16 @@ test("with no record the endpoint answers and writes as before", async () => {
   expect(lines).toHaveLength(3);
   expect(lines[0]).toBe("POST /events: no token");
 });
+
+// intents/work-item-113.md, check 9
+test("the other addresses are unchanged by the MCP address", async () => {
+  const channel = listChannel();
+  const url = await start(channel);
+  expect((await fetch(`${url}/events`)).status).toBe(405);
+  expect((await fetch(`${url}/mcp-other`, { method: "POST", body: "{}" })).status).toBe(404);
+  expect((await fetch(`${url}/mcp/extra`, { method: "POST", body: "{}" })).status).toBe(404);
+  expect((await post(url, JSON.stringify(event()))).status).toBe(200);
+  expect(channel.messages).toHaveLength(1);
+  // The MCP address checks the token like the other addresses.
+  expect((await rawFetch(`${url}/mcp`, { method: "POST", body: "{}" })).status).toBe(401);
+});
