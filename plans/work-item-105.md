@@ -28,12 +28,16 @@ Intent: `intents/work-item-105.md`, checks 1 to 16.
 - `src/channel/ntfy.ts` (new), `src/configuration.ts`, `src/settings.ts`, `src/main.ts`
 - `README.md`, `docs/product.md`, `docs/architecture.md`
 - `tests/channel/ntfy.test.ts` (new), `tests/configuration.test.ts`, `tests/settings.test.ts`,
-  `tests/on-call/defaults.test.ts`
+  `tests/on-call/defaults.test.ts`, `tests/process.test.ts`
 
 ## Tests
 
 - `tests/channel/ntfy.test.ts`: checks 1 to 6, with a test server of `node:http`.
 - `tests/configuration.test.ts`: check 7. `tests/settings.test.ts`: check 8.
-- `tests/on-call/defaults.test.ts`: checks 9 and 12. Checks 10 and 11 hold already (`tests/core/boundary.test.ts`
+- `tests/process.test.ts`: check 9, the process with the kind `ntfy` (exit code 1 and the variable name without
+  a topic; a push to a test server with one).
+- `tests/on-call/defaults.test.ts`: checks 10 and 13. Checks 11 and 12 hold already (`tests/core/boundary.test.ts`
   and the search under `src`, which the new file passes with no exemption).
-- Check 13: `node product-test/run.ts`, unchanged. Check 16 is manual.
+- The channel sends with `redirect: "manual"`, so a 3xx answer is "failed"; `tests/channel/ntfy.test.ts` tries a
+  301 with a `Location` to a second server and expects no request there.
+- Check 14: `node product-test/run.ts`, unchanged. Check 17 is manual.

@@ -157,6 +157,17 @@ test("the answer is accepted for a status 2xx and failed for the rest", async ()
   expect(await new NtfyChannel({ server: "http://127.0.0.1:1", topic: TOPIC }).send(knock)).toBe("failed");
 });
 
+test("a redirect is failed and is not followed", async () => {
+  const target = await serve(ok);
+  const { address } = await serve((_received, response) => {
+    response.statusCode = 301;
+    response.setHeader("location", `${target.address}/`);
+    response.end();
+  });
+  expect(await channelFor(address).send(knock)).toBe("failed");
+  expect(target.received).toHaveLength(0);
+});
+
 test("the tries and the time limit of the earlier work item apply to the push", async () => {
   const lines: string[] = [];
   const wrap = (address: string, timeLimitMs: number): RetryChannel =>

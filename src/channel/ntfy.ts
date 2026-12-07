@@ -49,6 +49,8 @@ export class NtfyChannel implements Channel {
     try {
       response = await fetch(`${this.options.server.replace(/\/+$/, "")}/`, {
         method: "POST",
+        // A redirect is not followed: it would turn the POST into a GET and could answer 200 with no push.
+        redirect: "manual",
         headers,
         body: JSON.stringify(buildPush(message, this.options.topic)),
       });

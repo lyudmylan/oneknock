@@ -52,21 +52,23 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/configuration.test.ts::the ntfy channel kind and the server are checked`
 8. The topic and the token are read from the environment; with the kind `ntfy` a missing or wrong topic ends with an error that names the variable and holds no value.
    test: `tests/settings.test.ts::the settings of the ntfy channel are checked`
-9. The default configuration holds no topic and no token.
+9. The process with the kind `ntfy` ends with the exit code 1 and an error that names the variable `ONEKNOCK_NTFY_TOPIC` when the topic is missing, and with a topic and a test server of `node:http` it sends a push to that server through `src/main.ts`. The test spawns `node src/main.ts`.
+   test: `tests/process.test.ts::the kind ntfy starts with a topic and ends with the exit code 1 and the variable name without one`
+10. The default configuration holds no topic and no token.
    test: `tests/on-call/defaults.test.ts::the default configuration holds no setting of the ntfy channel`
-10. The core imports no file outside the core.
+11. The core imports no file outside the core.
     test: `tests/core/boundary.test.ts::the core imports no file outside the core`
-11. No file under `src` holds a value of the on-call use case.
+12. No file under `src` holds a value of the on-call use case.
     test: `tests/on-call/defaults.test.ts::no file under src holds a value of the on-call use case`
-12. The documents and the README say what a push through ntfy holds, why, and how to connect a phone, and that the topic works as a password on the public server.
+13. The documents and the README say what a push through ntfy holds, why, and how to connect a phone, and that the topic works as a password on the public server.
     test: `tests/on-call/defaults.test.ts::the documents say what a push through ntfy holds`
-13. The scenarios of the product test keep their answers with the recording channel as the default. No scenario shows ntfy, because the runner has no ntfy server; the tests above show the change.
+14. The scenarios of the product test keep their answers with the recording channel as the default. No scenario shows ntfy, because the runner has no ntfy server; the tests above show the change.
     command: `node product-test/run.ts`
-14. The quality gate passes, with the documents changed.
+15. The quality gate passes, with the documents changed.
     command: `charter-gate quality --contract charter.toml`
-15. The contract checks pass.
+16. The contract checks pass.
     command: `charter-check all charter.toml`
 
 ## Manual checks
 
-16. The leader gets one knock and one quiet message on an Android phone through the ntfy app, and sees that the knock makes the sound and the vibration of the priority 5 and the quiet message makes none. who: the leader. Not automatic: only a real phone shows the sound, the vibration and the pop-over, and the documents of ntfy that were read leave open whether the priority 5 passes the "Do Not Disturb" mode and what status a success has.
+17. The leader gets one knock and one quiet message on an Android phone through the ntfy app, and sees that the knock makes the sound and the vibration of the priority 5 and the quiet message makes none. who: the leader. Not automatic: only a real phone shows the sound, the vibration and the pop-over, and the documents of ntfy that were read leave open whether the priority 5 passes the "Do Not Disturb" mode and what status a success has.
