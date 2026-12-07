@@ -229,7 +229,7 @@ function readModel(item: unknown, field: string): { setting: ModelSetting; kind:
       ? fault(`${field}.options`, `cannot build the model (${detail})`)
       : fault(`${field}.options.file`, `names a file that the model cannot use (${detail})`);
   }
-  return { setting: { model, instruction, threshold, timeLimitMs: limit }, kind };
+  return { setting: { model, description: { kind, options: { ...options } }, instruction, threshold, timeLimitMs: limit }, kind };
 }
 
 function readKnowledge(item: unknown, field: string): KnowledgeSource {

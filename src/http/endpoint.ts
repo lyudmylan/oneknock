@@ -10,6 +10,7 @@ import { judgeEvent } from "../core/judge.ts";
 import { recordStep, type Step } from "../core/step.ts";
 import { judgeResult, type Result } from "../core/result.ts";
 import type { CostSum } from "../core/cost.ts";
+import type { JudgementRecord, Recording } from "../core/judgement-record.ts";
 import type { ModelSetting } from "../core/model.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
@@ -34,6 +35,8 @@ export interface EndpointOptions {
   now?: () => Date;
   /** The sum of the cost of the model calls per day. Without it no limit of the cost holds. */
   costs?: CostSum;
+  /** The record of the judgements. Without it nothing is recorded. */
+  record?: JudgementRecord;
   /** The event formats by name: `POST /events/<name>` reads its body with the format of this name. */
   formats?: Record<string, EventFormat>;
   /** Takes one line for a refused call or a faulty item. Without it the endpoint writes to the error output. */
@@ -262,7 +265,7 @@ async function handle(
   }
   if (isHook) {
     const writeError = options.writeError ?? ((line: string) => console.error(line));
-    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, model: options.model, costs: options.costs, now: options.now, writeError });
+    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, model: options.model, costs: options.costs, now: options.now, record: options.record, rules: options.rules, writeError });
     if (outcome === "accepted") {
       // Status 200 with no body: Claude Code reads a JSON object in such an answer as the output of the hook.
       res.writeHead(200, { "content-length": 0 });
@@ -300,11 +303,17 @@ async function handle(
       options.channel,
       options.store,
       arrivedAt,
+      recordingOf(options),
     );
     answer(res, 200, { message: message?.level ?? null });
   } catch {
     answer(res, 500, { error: "the channel failed" });
   }
+}
+
+/** The record with the rules in force, or undefined when the endpoint has no record. */
+function recordingOf(options: EndpointOptions): Recording | undefined {
+  return options.record === undefined ? undefined : { record: options.record, rules: options.rules };
 }
 
 /** A call with a step: the core stores it, and an unknown event gives one line to `writeError`. */
@@ -346,12 +355,15 @@ async function handleResult(
     return;
   }
   try {
+    const now = options.now === undefined ? new Date() : options.now();
+    const recording = recordingOf(options);
     const { state, message } = await judgeResult(
       checked.result,
       options.channel,
       options.store,
       options.model,
-      options.costs === undefined ? undefined : { sum: options.costs, now: options.now === undefined ? new Date() : options.now() },
+      options.costs === undefined ? undefined : { sum: options.costs, now },
+      recording === undefined ? undefined : { ...recording, now },
     );
     if (state === "unknown") {
       const writeError = options.writeError ?? ((line: string) => console.error(line));
@@ -388,7 +400,7 @@ async function handleFormat(
   let failed = false;
   for (const event of read.events) {
     try {
-      const message = await judgeEvent(event, options.rules, options.channel, options.store, arrivedAt);
+      const message = await judgeEvent(event, options.rules, options.channel, options.store, arrivedAt, recordingOf(options));
       messages.push(message?.level ?? null);
     } catch {
       failed = true;

@@ -106,7 +106,11 @@ export function jevModel(options: JevOptions): Model {
         const text = await response.text();
         const body = parse(text);
         const cost = costOf(body, options.inputPricePerMillion);
-        const withCost = cost === undefined ? {} : { cost };
+        const answered = isObject(body) ? body["model"] : undefined;
+        const withCost = {
+          ...(cost === undefined ? {} : { cost }),
+          ...(typeof answered === "string" && answered !== "" ? { model: answered } : {}),
+        };
         if (response.status < 200 || response.status > 299) {
           const detail = response.status === 400 || response.status === 422 ? detailOf(body, key) : "";
           return { failure: `Jev answered status ${response.status}${detail}`, ...withCost };
@@ -117,7 +121,7 @@ export function jevModel(options: JevOptions): Model {
         if (typeof number !== "number" || !Number.isFinite(number) || number < 0 || number > 1) {
           return { failure: "the answer of Jev holds no probability", ...withCost };
         }
-        return { confidence: number, output: text, cost: cost ?? 0 };
+        return { confidence: number, output: text, cost: cost ?? 0, ...withCost };
       } catch (error) {
         const cause = causeOf(error);
         if (cause === "time") {

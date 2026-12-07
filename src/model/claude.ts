@@ -153,7 +153,11 @@ export function claudeModel(options: ClaudeOptions): Model {
         return { failure: reasonOf(error) };
       }
       const cost = costOf(message, options);
-      const withCost = cost === undefined ? {} : { cost };
+      const answered: unknown = isObject(message) ? message["model"] : undefined;
+      const withCost = {
+        ...(cost === undefined ? {} : { cost }),
+        ...(typeof answered === "string" && answered !== "" ? { model: answered } : {}),
+      };
       // The stop reason comes before the content.
       const stop: unknown = isObject(message) ? message["stop_reason"] : undefined;
       if (stop !== "end_turn") {
@@ -166,7 +170,7 @@ export function claudeModel(options: ClaudeOptions): Model {
         return { failure: "the answer of the Claude API holds no number from 0 to 1", ...withCost };
       }
       // ModelOutput requires a cost for a number; with no usable usage the cost is 0 (see the architecture row).
-      return { confidence, output: JSON.stringify(message), cost: cost ?? 0 };
+      return { confidence, output: JSON.stringify(message), cost: cost ?? 0, ...withCost };
     },
   };
 }

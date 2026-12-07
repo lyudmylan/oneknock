@@ -1,6 +1,8 @@
 // The interface of a model. A model judges a result that no rule decides. The kinds of model live outside
 // the core; the core calls this interface and holds no term of one kind.
 
+import type { ModelDescription } from "./judgement-record.ts";
+
 /** One file of the knowledge of the team: its path relative to the folder, and its text as it is. */
 export interface KnowledgeFile {
   path: string;
@@ -26,9 +28,12 @@ export interface ModelInput {
 
 /**
  * What a model gives back: a confidence number from 0 to 1 that a person is needed, its full output, and the
- * cost of the call; or a failure with its reason and, when the call still cost something, its cost.
+ * cost of the call; or a failure with its reason and, when the call still cost something, its cost. A call
+ * may also report the exact model that answered, which the record keeps.
  */
-export type ModelOutput = { confidence: number; output: string; cost: number } | { failure: string; cost?: number };
+export type ModelOutput =
+  | { confidence: number; output: string; cost: number; model?: string }
+  | { failure: string; cost?: number; model?: string };
 
 /** A model. A call may also throw or take too long; the core treats both as a failure. */
 export interface Model {
@@ -38,6 +43,8 @@ export interface Model {
 /** The model of a team with its threshold and the time limit of one call, which are valid for this model only. */
 export interface ModelSetting {
   model: Model;
+  /** The kind and the options of the model, for the record. It holds no key and no password. */
+  description?: ModelDescription | undefined;
   /** The instruction for the model; a kind that calls a real model sends it with the input. */
   instruction: string;
   /** A number at this value or above gives a knock; a number below it gives a quiet message. */

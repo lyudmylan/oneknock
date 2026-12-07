@@ -4,7 +4,9 @@
 import type { Channel } from "../core/channel.ts";
 import type { EventStore } from "../core/event-store.ts";
 import type { CostSum } from "../core/cost.ts";
+import type { JudgementRecord } from "../core/judgement-record.ts";
 import type { ModelSetting } from "../core/model.ts";
+import type { Rule } from "../core/rule.ts";
 import { judgeResult } from "../core/result.ts";
 import { recordStep } from "../core/step.ts";
 import { readHook } from "../format/claude-code.ts";
@@ -17,6 +19,9 @@ export interface ClaudeCodeContext {
   model?: ModelSetting | undefined;
   costs?: CostSum | undefined;
   now?: (() => Date) | undefined;
+  /** The record of the judgements, and the rules in force that its rows hold. */
+  record?: JudgementRecord | undefined;
+  rules?: readonly Rule[] | undefined;
   writeError: (line: string) => void;
 }
 
@@ -36,7 +41,7 @@ export class ClaudeCodeHooks {
     if ("reason" in hook) {
       return { bad: hook.reason };
     }
-    const { store, channel, model, costs, now, writeError } = context;
+    const { store, channel, model, costs, now, record, rules, writeError } = context;
     try {
       if (hook.kind === "prompt") {
         await this.sessions.unbind(hook.sessionId);
@@ -63,12 +68,14 @@ export class ClaudeCodeHooks {
         writeError("/claude-code: the stop holds no text, so no result is sent");
         return "accepted";
       }
+      const time = now === undefined ? new Date() : now();
       await judgeResult(
         { ...match, inconclusive: false, text: hook.text },
         channel,
         store,
         model,
-        costs === undefined ? undefined : { sum: costs, now: now === undefined ? new Date() : now() },
+        costs === undefined ? undefined : { sum: costs, now: time },
+        record === undefined ? undefined : { record, rules: rules ?? [], now: time },
       );
       return "accepted";
     } catch {

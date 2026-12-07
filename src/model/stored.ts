@@ -26,10 +26,12 @@ export function storedModel(file: string): Model {
       if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
         return { failure: "the stored output is not an object" };
       }
-      const { confidence, output, cost } = entry as Record<string, unknown>;
+      const { confidence, output, cost, model } = entry as Record<string, unknown>;
+      // An entry may name the exact model that answered, as a real call reports it.
+      const named = typeof model === "string" && model !== "" ? { model } : {};
       const hasCost = typeof cost === "number" && Number.isFinite(cost) && cost >= 0;
       // An entry with no usable number still reports its cost, so the sum of the day counts the call.
-      const withCost = hasCost ? { cost } : {};
+      const withCost = hasCost ? { cost, ...named } : { ...named };
       if (typeof confidence !== "number" || !Number.isFinite(confidence)) {
         return { failure: "the stored output holds no number", ...withCost };
       }
@@ -40,6 +42,7 @@ export function storedModel(file: string): Model {
         confidence,
         output: typeof output === "string" ? output : JSON.stringify(entry),
         cost: hasCost ? cost : 0,
+        ...named,
       };
     },
   };

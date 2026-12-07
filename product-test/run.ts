@@ -11,6 +11,8 @@ import { isDeepStrictEqual } from "node:util";
 
 import { readMessages } from "../src/channel/recording.ts";
 import type { Message } from "../src/core/channel.ts";
+import { PostgresJudgementRecord } from "../src/store/judgement-record.ts";
+import { connectPostgres } from "../src/store/postgres.ts";
 
 /**
  * A step of a scenario: a call to an address with a body, a wait in milliseconds, or a restart, which stops
@@ -90,6 +92,12 @@ export interface Scenario {
   token?: string | null;
   /** The scenario needs PostgreSQL: the runner starts one, names it in `ONEKNOCK_DATABASE_URL`, and removes it at the end. */
   database?: boolean;
+  /**
+   * The known answer for the rows of the record of judgements, in the order of their writing; the scenario must
+   * need the database. Each row names only the values to compare, so the time of a row stays out; the number of
+   * rows must be the same. Without it the runner reads no row.
+   */
+  rows?: Array<Record<string, unknown>>;
 }
 
 /** The result of one scenario. */
@@ -101,6 +109,9 @@ export interface ScenarioResult {
   reason?: string;
   expected: Message[];
   actual: Message[];
+  /** The known answer for the rows and the rows of the record, for a scenario that names rows. */
+  expectedRows?: Array<Record<string, unknown>>;
+  actualRows?: Array<Record<string, unknown>>;
 }
 
 export interface RunOptions {
@@ -181,6 +192,27 @@ function readAddress(child: ChildProcess, timeoutMs: number): Promise<string> {
   });
 }
 
+/** Reads the rows of the record of judgements from the database of a scenario. */
+async function readRows(url: string): Promise<Array<Record<string, unknown>>> {
+  const pool = await connectPostgres(url);
+  try {
+    // The rows go through JSON, so a time is text and the runner compares plain data.
+    return JSON.parse(JSON.stringify(await new PostgresJudgementRecord(pool).rows())) as Array<Record<string, unknown>>;
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+/** The rows have the same number, and each known row holds the values of the row of the record at its place. */
+export function rowsMatch(expected: Array<Record<string, unknown>>, actual: Array<Record<string, unknown>>): boolean {
+  return (
+    expected.length === actual.length &&
+    expected.every((row, index) =>
+      Object.entries(row).every(([name, value]) => isDeepStrictEqual(actual[index]?.[name], value)),
+    )
+  );
+}
+
 async function runScenario(file: string, scenario: Scenario, options: RunOptions): Promise<ScenarioResult> {
   const result: ScenarioResult = {
     file,
@@ -189,6 +221,13 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
     expected: scenario.messages,
     actual: [],
   };
+  if (scenario.rows !== undefined) {
+    result.expectedRows = scenario.rows;
+    if (scenario.database !== true) {
+      result.reason = "a scenario that names rows must need the database";
+      return result;
+    }
+  }
   if ((scenario.events === undefined) === (scenario.steps === undefined)) {
     result.reason = "a scenario must hold events or steps, and not both";
     return result;
@@ -270,6 +309,9 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
       await new Promise((resolve) => setTimeout(resolve, scenario.waitMs));
     }
     result.actual = await readMessages(recordFile);
+    if (scenario.rows !== undefined && database !== undefined) {
+      result.actualRows = await readRows(database.url);
+    }
     code = await stopProcess(child);
     if (code !== 0) {
       result.reason = `oneknock ended with the exit code ${String(code)}, not 0`;
@@ -277,6 +319,10 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
     }
     if (!isDeepStrictEqual(result.actual, scenario.messages)) {
       result.reason = "the messages differ from the known answer";
+      return result;
+    }
+    if (scenario.rows !== undefined && !rowsMatch(scenario.rows, result.actualRows ?? [])) {
+      result.reason = "the rows of the record differ from the known answer";
       return result;
     }
     result.passed = true;
@@ -323,6 +369,10 @@ export function report(results: ScenarioResult[], write: (line: string) => void 
       write(`${result.name}: failed: ${result.reason ?? "unknown reason"}`);
       write(`  known answer: ${JSON.stringify(result.expected)}`);
       write(`  messages: ${JSON.stringify(result.actual)}`);
+      if (result.expectedRows !== undefined) {
+        write(`  known rows: ${JSON.stringify(result.expectedRows)}`);
+        write(`  rows: ${JSON.stringify(result.actualRows ?? [])}`);
+      }
     }
   }
   return results.every((result) => result.passed) ? 0 : 1;

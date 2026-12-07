@@ -129,7 +129,7 @@ test("a new database gets the tables of the repository from its first start", as
   const tables = await pool.query<{ table_name: string }>(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
   );
-  expect(tables.rows.map((row) => row.table_name)).toEqual(["events", "schema_migrations", "sessions", "steps"]);
+  expect(tables.rows.map((row) => row.table_name)).toEqual(["events", "judgements", "schema_migrations", "sessions", "steps"]);
   // A second start on the same database changes nothing.
   await (await open(url)).pool.query("SELECT 1");
 });

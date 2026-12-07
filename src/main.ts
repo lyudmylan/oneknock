@@ -9,6 +9,10 @@ import { RecordingChannel } from "./channel/recording.ts";
 import { RetryChannel } from "./channel/retry.ts";
 import { readConfiguration, type Configuration } from "./configuration.ts";
 import { MemoryCostSum } from "./cost/memory.ts";
+import { PostgresCostSum } from "./cost/postgres.ts";
+import type { CostSum } from "./core/cost.ts";
+import type { JudgementRecord, Recording } from "./core/judgement-record.ts";
+import { PostgresJudgementRecord } from "./store/judgement-record.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
 import { createEndpoint } from "./http/endpoint.ts";
 import { readBarkSettings, readClaudeKey, readJevKey, readNtfySettings, readSettings, type Settings } from "./settings.ts";
@@ -57,6 +61,9 @@ const channel = new RetryChannel(inner, {
 let store: EventStore = new MemoryEventStore();
 let sessions: SessionStore = new MemorySessionStore();
 let pool: Pool | undefined;
+// With no database nothing is recorded, and the sum of the cost lives in memory.
+let record: JudgementRecord | undefined;
+let costs: CostSum = new MemoryCostSum();
 if (settings.databaseUrl !== undefined) {
   try {
     pool = await connectPostgres(settings.databaseUrl);
@@ -66,6 +73,9 @@ if (settings.databaseUrl !== undefined) {
   }
   store = new PostgresEventStore(pool);
   sessions = new PostgresSessionStore(pool);
+  record = new PostgresJudgementRecord(pool);
+  // The sum of the day comes from the rows of the record, so it survives a restart.
+  costs = new PostgresCostSum(pool);
 }
 const server = createEndpoint({
   rules: configuration.rules,
@@ -82,14 +92,22 @@ const server = createEndpoint({
           costLimitPerDay: configuration.costLimitPerDay,
         },
       }),
-  costs: new MemoryCostSum(),
+  costs,
+  ...(record === undefined ? {} : { record }),
   tokens: settings.tokens,
 });
 
 // The time limits are in the store, so a check each second holds no state of its own.
 const stopChecks = startTimeLimitChecks(
   1000,
-  (time) => judgeTimeLimit(time, configuration.timeLimitSeconds, channel, store),
+  (time) =>
+    judgeTimeLimit(
+      time,
+      configuration.timeLimitSeconds,
+      channel,
+      store,
+      record === undefined ? undefined : ({ record, rules: configuration.rules } satisfies Recording),
+    ),
   (line) => console.error(line),
 );
 

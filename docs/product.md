@@ -19,7 +19,22 @@ through a channel with no encryption carries a short text with no evidence. onek
 judgement with its evidence and the cost of its model calls. A team sets a limit on that cost per day.
 At the limit oneknock calls no model, and it knocks. The limit is the setting `costLimitPerDay` of the
 configuration, in US dollars; a day is a day in UTC, and with no setting there is no limit. The sum of the day
-lives in memory until the record store exists, so a restart starts it at zero.
+comes from the record when a database is set, so it survives a restart; with no database it lives in memory and a restart starts it at zero.
+
+With a database (`ONEKNOCK_DATABASE_URL`), the record store holds one row for each judgement, at each of the three
+moments: the arrival of an event, a result, and the time limit. A row holds every input of the judgement: the values of
+the event, the text of the result, the steps, the knowledge as the model got it (each file, its path and its text, in the
+order the model got them), and the rules, the model (its kind and its options, never a key or a password), the
+instruction and the threshold that were in force. It holds the outcome too: the rule or the number that decided, the
+full output of the model, the exact model that answered, the cost of the call, the action (a knock, a quiet message, or
+none) and the time. A judgement that sends no message is a row too, with its reason: a repeat of an open event, an event
+that was closed, an event that no rule matches, a result of an unknown event, a second result. A model that is not called
+leaves its values empty, and the row says why with its rule; a failed call that cost something keeps its cost. A failed
+push does not remove the row: it holds the action that was asked. Each row holds its team. What can stand in a row: the
+record keeps the text of log lines, the steps and the text of the result as the agent gave them, and the values of the
+event as the detector gave them, with no cleaning, so customer data that stands in them stands in the record. The record
+holds no key and no password. The rejected calls, the late results, the tries of a push, the time that a row is kept,
+and a way to read the record come later. With no database oneknock records nothing.
 
 A channel answers "accepted" or "failed". When a push fails, oneknock tries it again: the setting `channelTries` of the
 configuration sets the number of tries for one message (default 3; one means no second try), `channelWaitMs` the wait between two tries (default 1000 milliseconds), and
