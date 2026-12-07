@@ -2,7 +2,7 @@
 CREATE TABLE tokens (
   seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   team text NOT NULL,
-  hash text NOT NULL UNIQUE,
+  hash text NOT NULL UNIQUE CHECK (hash ~ '^[0-9a-f]{64}$'),
   sender text NOT NULL CHECK (sender IN ('detector', 'agent')),
   at timestamptz NOT NULL
 );

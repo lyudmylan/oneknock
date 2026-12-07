@@ -18,3 +18,10 @@ test("the store holds the hash and never the token", async () => {
   expect((await store.all()).map((row) => row.team)).toEqual(["first", "other"]);
   expect(await store.makings()).toHaveLength(1);
 });
+
+test("a stored token is found by its hash and an unknown hash finds none", async () => {
+  const store = new MemoryTokenStore();
+  await store.add(hashToken("one"), "agent", new Date(0));
+  expect((await store.find(hashToken("one")))?.sender).toBe("agent");
+  expect(await store.find(hashToken("two"))).toBeUndefined();
+});

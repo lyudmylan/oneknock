@@ -32,8 +32,10 @@ export function hashToken(token: string): string {
 export interface TokenStore {
   /** Stores the hash for the team of this store, and writes one row of the record of the making. */
   add(hash: string, sender: Sender, at: Date): Promise<void>;
-  /** The stored tokens of each team: a call is checked against all of them. */
+  /** The stored tokens of each team. */
   all(): Promise<StoredToken[]>;
+  /** The one stored token with this hash, or undefined: the check of a call reads one row, not all of them. */
+  find(hash: string): Promise<StoredToken | undefined>;
   /** The rows of the record of the making, of the team of this store, in the order of their writing. */
   makings(): Promise<TokenMaking[]>;
   /** The same store for another team. */
@@ -62,6 +64,10 @@ export class MemoryTokenStore implements TokenStore {
 
   async all(): Promise<StoredToken[]> {
     return structuredClone(this.shared.tokens);
+  }
+
+  async find(hash: string): Promise<StoredToken | undefined> {
+    return structuredClone(this.shared.tokens.find((row) => row.hash === hash));
   }
 
   async makings(): Promise<TokenMaking[]> {
@@ -95,6 +101,15 @@ export class PostgresTokenStore implements TokenStore {
   async all(): Promise<StoredToken[]> {
     const result = await this.pool.query<StoredToken>("SELECT hash, team, sender, at FROM tokens ORDER BY seq");
     return result.rows.map((row) => ({ hash: row.hash, team: row.team, sender: row.sender, at: row.at }));
+  }
+
+  async find(hash: string): Promise<StoredToken | undefined> {
+    const result = await this.pool.query<StoredToken>(
+      "SELECT hash, team, sender, at FROM tokens WHERE hash = $1",
+      [hash],
+    );
+    const row = result.rows[0];
+    return row === undefined ? undefined : { hash: row.hash, team: row.team, sender: row.sender, at: row.at };
   }
 
   async makings(): Promise<TokenMaking[]> {

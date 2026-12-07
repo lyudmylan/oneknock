@@ -209,10 +209,10 @@ async function checkToken(
       team = FIRST_TEAM;
     }
   }
-  for (const row of stored === undefined ? [] : await stored.all()) {
-    if (timingSafeEqual(sent, Buffer.from(row.hash, "hex"))) {
-      team = row.team;
-    }
+  // A stored token is found by its hash: one indexed row, so an unknown token costs one lookup, not a read of all rows.
+  const row = stored === undefined ? undefined : await stored.find(sent.toString("hex"));
+  if (row !== undefined && team === undefined) {
+    team = row.team;
   }
   return team === undefined ? { problem: "unknown token" } : { team };
 }
