@@ -48,16 +48,18 @@ Each command is the one of Charter 0.3.50.
    command: `sh -c 'charter-update --check | grep -q "nothing to change"'`
 5. The change holds no workflow, no template and no rules file.
    command: `sh -c 'git fetch -q origin main && git diff --quiet origin/main -- .github AGENTS.md intents/_template.md plans/_template.md'`
+6. The contract changes in its version line only: one line goes and one line comes.
+   command: `sh -c 'git fetch -q origin main && test "$(git diff -U0 origin/main -- charter.toml | grep -c "^[+-][^+-]")" = 2'`
 
 ## Manual checks
 
-6. The intent reviewer and the code reviewer post their reports on the change request of this work item.
+7. The intent reviewer and the code reviewer post their reports on the change request of this work item.
    who: the leader reads that both reports are there. Not automatic: the reviewers work with the model.
-7. On the first change request of a run that removes a test file whose checks moved to another test file
+8. On the first change request of a run that removes a test file whose checks moved to another test file
    of that change request, the report of the reviewer of the code holds the line
    `Test change: <path>: removed, its checks moved to <path>`, and the verdict merges.
    who: the leader reads the record of that change request. Not automatic: the reviewer works with the
    model, and the workflows fetch the scripts of the version only after the merge of this change request.
-8. On the first run where an agent changes a file that its plan does not name, the plan of that change
+9. On the first run where an agent changes a file that its plan does not name, the plan of that change
    request names the file.
    who: the leader reads the plan of that change request. Not automatic: the agent works with the model.
