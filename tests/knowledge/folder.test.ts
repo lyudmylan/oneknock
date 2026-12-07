@@ -1,5 +1,5 @@
-// The source of the knowledge of the kind "folder". intents/work-item-101.md, checks 1, 2, 3, 5 and 9.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+// The source of the knowledge of the kind "folder". intents/work-item-101.md, checks 1, 2, 3, 4, 5, 6 and 10.
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,6 +128,21 @@ test("a folder that cannot be read is a failure", async () => {
     expect(messages[0]?.rule).not.toContain(folder);
     // A path that is a file, and not a folder.
     await expect(folderKnowledge(join(folder, "a.md"), 100).read()).rejects.toThrow("cannot be read");
+  });
+});
+
+test.skipIf(process.getuid?.() === 0)("a file that cannot be read is a failure", async () => {
+  await withFolder({ "a.md": "x", "b.md": "y" }, async (folder) => {
+    await chmod(join(folder, "b.md"), 0o000);
+    await expect(folderKnowledge(folder, 100).read()).rejects.toThrow("a file of the knowledge cannot be read");
+    const { inputs, messages } = await judgeOnce(folderKnowledge(folder, 100));
+    expect(inputs).toHaveLength(0);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.level).toBe("knock");
+    expect(messages[0]?.rule).toBe(
+      "the model gave no judgement: the knowledge was not read: a file of the knowledge cannot be read",
+    );
+    expect(messages[0]?.rule).not.toContain(folder);
   });
 });
 

@@ -1,6 +1,6 @@
 # Plan: the model reads the knowledge of the team from Markdown files (#101)
 
-Intent: `intents/work-item-101.md`, checks 1 to 12.
+Intent: `intents/work-item-101.md`, checks 1 to 14.
 
 ## Steps
 
@@ -19,9 +19,9 @@ Intent: `intents/work-item-101.md`, checks 1 to 12.
 
 ## Tests
 
-- `tests/knowledge/folder.test.ts`: checks 1, 2, 3, 5, 9.
-- `tests/core/result.test.ts`: checks 4 and 6.
-- `tests/configuration.test.ts`: check 7.
-- `tests/core/boundary.test.ts` stays as it is: check 8.
-- `tests/on-call/defaults.test.ts`: check 11.
-- Product test, scenario 26: check 10.
+- `tests/knowledge/folder.test.ts`: checks 1, 2, 3, 5, 6 and 10, and the limit test of check 4.
+- `tests/core/result.test.ts`: check 4 (a source that throws).
+- `tests/configuration.test.ts`: check 8.
+- `tests/core/boundary.test.ts` stays as it is: check 9.
+- `tests/on-call/defaults.test.ts`: check 12.
+- Product test, scenario 26: check 11.
