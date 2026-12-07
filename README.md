@@ -169,6 +169,29 @@ prompt of each run must hold the identity of an open event. The agent does not c
 Replace the address with the address of your oneknock. oneknock answers each accepted call with the status
 200 and an empty body, so it never changes the run of the agent.
 
+## Replay the record with the rules of today
+
+Change a rule or the threshold in your configuration file, and see what each judgement of the record gives now.
+The replay reads the database that oneknock writes to, so set `ONEKNOCK_DATABASE_URL`, and set
+`ONEKNOCK_CONFIG_FILE` to the file of today (without it the default file is used). It does not start the server.
+
+```sh
+# one judgement, named by its identity and start time
+node src/replay.ts --identity <identity> --start-time <start time>
+# each judgement from the first time (included) to the second time (not included)
+node src/replay.ts --from 2026-11-20T00:00:00Z --to 2026-11-21T00:00:00Z
+```
+
+For each judgement the output holds the action of then (`knock`, `quiet message` or `none`) and the action of
+now, with the rule of each, and the last line holds the counts: how many keep their action, how many change it,
+and how many need a new call. The replay reads the rows of one team, calls no model, sends no message and changes
+no row; the database opens for reading only.
+
+What it proves: what the rules and the threshold of today give for the output that the model gave then. What it
+does not prove: how a new model or a new instruction would judge. When the model or the instruction of today
+differs from the one in the row, the output says that the judgement needs a new call, which is an evaluation, and
+it gives no action of now.
+
 ## How oneknock is built
 
 oneknock is built with [Charter](https://github.com/lyudmylan/charter).

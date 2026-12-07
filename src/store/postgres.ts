@@ -47,6 +47,29 @@ export async function connectPostgres(
   }
 }
 
+/**
+ * Opens a pool for reading only: it makes no table and runs no migration, and each of its transactions is read
+ * only, so an insert or an update fails in the database itself. An error holds no part of the address.
+ */
+export async function connectPostgresReadOnly(url: string, connectTimeoutMs: number = CONNECT_TIMEOUT_MS): Promise<Pool> {
+  let pool: pg.Pool | undefined;
+  try {
+    pool = new pg.Pool({
+      connectionString: url,
+      max: 2,
+      connectionTimeoutMillis: connectTimeoutMs,
+      options: "-c default_transaction_read_only=on",
+    });
+    pool.on("error", () => {});
+    await pool.query("SELECT 1");
+    return pool;
+  } catch (error) {
+    await pool?.end().catch(() => {});
+    const code = typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : "";
+    throw new Error(`ONEKNOCK_DATABASE_URL: the database is not reachable${code === "" ? "" : ` (${code})`}`);
+  }
+}
+
 /** Runs the SQL files of the folder in the order of their names, each one once. Two processes at one time are safe. */
 export async function migrate(pool: Pool, folder: string = MIGRATIONS_FOLDER): Promise<void> {
   const files = (await readdir(folder)).filter((name) => name.endsWith(".sql")).sort();

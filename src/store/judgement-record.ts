@@ -24,6 +24,16 @@ export class MemoryJudgementRecord implements JudgementRecord {
   async rows(): Promise<StoredRow[]> {
     return structuredClone(this.stored);
   }
+
+  /** The rows of the team whose time is from `from` (included) to `to` (not included), in the order of their writing. */
+  async rowsInRange(from: Date, to: Date): Promise<StoredRow[]> {
+    return structuredClone(this.stored.filter((row) => row.at >= from && row.at < to));
+  }
+
+  /** The rows of the team for one event, in the order of their writing. */
+  async rowsOfEvent(identity: string, startTime: string): Promise<StoredRow[]> {
+    return structuredClone(this.stored.filter((row) => row.identity === identity && row.startTime === startTime));
+  }
 }
 
 interface DatabaseRow {
@@ -102,28 +112,50 @@ export class PostgresJudgementRecord implements JudgementRecord {
     const result = await this.pool.query<DatabaseRow>("SELECT * FROM judgements WHERE team = $1 ORDER BY seq", [
       this.team,
     ]);
-    return result.rows.map((row) => ({
-      team: row.team,
-      moment: row.moment,
-      at: row.at,
-      identity: row.identity,
-      startTime: row.start_time,
-      event: row.event,
-      resultText: row.result_text,
-      inconclusive: row.inconclusive,
-      steps: row.steps,
-      knowledge: row.knowledge,
-      rules: row.rules,
-      model: row.model,
-      instruction: row.instruction,
-      threshold: row.threshold,
-      timeLimitSeconds: row.time_limit_seconds,
-      rule: row.rule,
-      confidence: row.confidence,
-      modelOutput: row.model_output,
-      modelName: row.model_name,
-      cost: row.cost,
-      action: row.action,
-    }));
+    return result.rows.map(toStored);
   }
+
+  /** The rows of the team whose time is from `from` (included) to `to` (not included), in the order of their writing. */
+  async rowsInRange(from: Date, to: Date): Promise<StoredRow[]> {
+    const result = await this.pool.query<DatabaseRow>(
+      "SELECT * FROM judgements WHERE team = $1 AND at >= $2 AND at < $3 ORDER BY seq",
+      [this.team, from, to],
+    );
+    return result.rows.map(toStored);
+  }
+
+  /** The rows of the team for one event, in the order of their writing. */
+  async rowsOfEvent(identity: string, startTime: string): Promise<StoredRow[]> {
+    const result = await this.pool.query<DatabaseRow>(
+      "SELECT * FROM judgements WHERE team = $1 AND identity = $2 AND start_time = $3 ORDER BY seq",
+      [this.team, identity, startTime],
+    );
+    return result.rows.map(toStored);
+  }
+}
+
+function toStored(row: DatabaseRow): StoredRow {
+  return {
+    team: row.team,
+    moment: row.moment,
+    at: row.at,
+    identity: row.identity,
+    startTime: row.start_time,
+    event: row.event,
+    resultText: row.result_text,
+    inconclusive: row.inconclusive,
+    steps: row.steps,
+    knowledge: row.knowledge,
+    rules: row.rules,
+    model: row.model,
+    instruction: row.instruction,
+    threshold: row.threshold,
+    timeLimitSeconds: row.time_limit_seconds,
+    rule: row.rule,
+    confidence: row.confidence,
+    modelOutput: row.model_output,
+    modelName: row.model_name,
+    cost: row.cost,
+    action: row.action,
+  };
 }
