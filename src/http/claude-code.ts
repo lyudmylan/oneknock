@@ -5,6 +5,7 @@ import type { Channel } from "../core/channel.ts";
 import type { EventStore } from "../core/event-store.ts";
 import type { CostSum } from "../core/cost.ts";
 import type { JudgementRecord } from "../core/judgement-record.ts";
+import type { RejectionRecord } from "../core/rejection-record.ts";
 import type { ModelSetting } from "../core/model.ts";
 import type { Rule } from "../core/rule.ts";
 import { judgeResult } from "../core/result.ts";
@@ -22,6 +23,8 @@ export interface ClaudeCodeContext {
   /** The record of the judgements, and the rules in force that its rows hold. */
   record?: JudgementRecord | undefined;
   rules?: readonly Rule[] | undefined;
+  /** The record of the calls that name an unknown event and of late results. */
+  rejections?: RejectionRecord | undefined;
   writeError: (line: string) => void;
 }
 
@@ -41,7 +44,7 @@ export class ClaudeCodeHooks {
     if ("reason" in hook) {
       return { bad: hook.reason };
     }
-    const { store, channel, model, costs, now, record, rules, writeError } = context;
+    const { store, channel, model, costs, now, record, rules, rejections, writeError } = context;
     try {
       if (hook.kind === "prompt") {
         await this.sessions.unbind(hook.sessionId);
@@ -61,7 +64,15 @@ export class ClaudeCodeHooks {
         return "accepted";
       }
       if (hook.kind === "tool") {
-        await recordStep({ ...match, call: hook.call, output: hook.output }, store);
+        const known = await recordStep({ ...match, call: hook.call, output: hook.output }, store);
+        if (!known) {
+          await rejections?.unknownEventCall({
+            at: now === undefined ? new Date() : now(),
+            identity: match.identity,
+            startTime: match.startTime,
+            kind: "step",
+          });
+        }
         return "accepted";
       }
       if (hook.text === "") {
@@ -69,14 +80,18 @@ export class ClaudeCodeHooks {
         return "accepted";
       }
       const time = now === undefined ? new Date() : now();
-      await judgeResult(
+      const judged = await judgeResult(
         { ...match, inconclusive: false, text: hook.text },
         channel,
         store,
         model,
         costs === undefined ? undefined : { sum: costs, now: time },
         record === undefined ? undefined : { record, rules: rules ?? [], now: time },
+        rejections === undefined ? undefined : { record: rejections, now: time },
       );
+      if (judged.state === "unknown") {
+        await rejections?.unknownEventCall({ at: time, identity: match.identity, startTime: match.startTime, kind: "result" });
+      }
       return "accepted";
     } catch {
       return "failed";

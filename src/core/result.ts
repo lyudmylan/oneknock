@@ -6,6 +6,7 @@ import { dayOf, type CostSum } from "./cost.ts";
 import type { EventStore, StateBeforeResult, StepRecord } from "./event-store.ts";
 import type { JudgementRow, Recording } from "./judgement-record.ts";
 import type { KnowledgeFile, ModelOutput, ModelSetting } from "./model.ts";
+import type { LateRecording } from "./rejection-record.ts";
 
 /** The rule of a quiet message for a result that comes after the event closed. */
 export const CLOSED_BEFORE_RESULT_RULE = "the event closed before the result";
@@ -107,7 +108,8 @@ async function callModel(result: Result, setting: ModelSetting, taken: Knowledge
  * a quiet message, and a failure of the model gives a knock. When the model has a limit of the cost per day and
  * the sum of the day is at the limit or above it, the model is not called and the result gets a knock. The cost of
  * each call, also of a failed one that reports a cost, goes into the sum. When the channel fails, the core unmarks the result and passes
- * the failure on, so the same result is judged again at its next call.
+ * the failure on, so the same result is judged again at its next call. A result for a closed or a knocked event
+ * is late: after its message was sent, it gives one more row to the record of the late results.
  */
 export async function judgeResult(
   result: Result,
@@ -116,6 +118,7 @@ export async function judgeResult(
   model?: ModelSetting,
   costs?: CostContext,
   recording?: ResultRecording,
+  late?: LateRecording,
 ): Promise<ResultJudgement> {
   const { identity, startTime, text } = result;
   // One row for each judgement; the failure of its write reaches the caller.
@@ -216,5 +219,9 @@ export async function judgeResult(
     throw error;
   }
   await write(message.rule, message.level);
+  if (late !== undefined && (state === "closed" || state === "knocked")) {
+    // The message is sent: a failure of this write reaches the caller, and nothing is unmarked.
+    await late.record.lateResult({ at: late.now, identity, startTime, text, reason: message.rule });
+  }
   return { state, message };
 }

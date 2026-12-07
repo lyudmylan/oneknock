@@ -13,6 +13,8 @@ import { PostgresCostSum } from "./cost/postgres.ts";
 import type { CostSum } from "./core/cost.ts";
 import type { JudgementRecord, Recording } from "./core/judgement-record.ts";
 import { PostgresJudgementRecord } from "./store/judgement-record.ts";
+import type { RejectionRecord } from "./core/rejection-record.ts";
+import { PostgresRejectionRecord } from "./store/rejection-record.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
 import { createEndpoint } from "./http/endpoint.ts";
 import { readBarkSettings, readClaudeKey, readJevKey, readNtfySettings, readSettings, type Settings } from "./settings.ts";
@@ -50,19 +52,13 @@ try {
   process.exit(1);
 }
 
-// Each failed try gives one line to the error output, until the record store holds each try.
-const channel = new RetryChannel(inner, {
-  tries: configuration.channelTries,
-  waitMs: configuration.channelWaitMs,
-  timeLimitMs: configuration.channelTimeLimitMs,
-  writeError: (line) => console.error(line),
-});
 // With the address of a database the stores live in PostgreSQL; an unreachable database ends the process here.
 let store: EventStore = new MemoryEventStore();
 let sessions: SessionStore = new MemorySessionStore();
 let pool: Pool | undefined;
 // With no database nothing is recorded, and the sum of the cost lives in memory.
 let record: JudgementRecord | undefined;
+let rejections: RejectionRecord | undefined;
 let costs: CostSum = new MemoryCostSum();
 if (settings.databaseUrl !== undefined) {
   try {
@@ -74,9 +70,18 @@ if (settings.databaseUrl !== undefined) {
   store = new PostgresEventStore(pool);
   sessions = new PostgresSessionStore(pool);
   record = new PostgresJudgementRecord(pool);
+  rejections = new PostgresRejectionRecord(pool);
   // The sum of the day comes from the rows of the record, so it survives a restart.
   costs = new PostgresCostSum(pool);
 }
+// Each try gives one line to the error output when it fails, and, with a database, one row of the record.
+const channel = new RetryChannel(inner, {
+  tries: configuration.channelTries,
+  waitMs: configuration.channelWaitMs,
+  timeLimitMs: configuration.channelTimeLimitMs,
+  writeError: (line) => console.error(line),
+  ...(rejections === undefined ? {} : { record: rejections }),
+});
 const server = createEndpoint({
   rules: configuration.rules,
   channel,
@@ -94,6 +99,7 @@ const server = createEndpoint({
       }),
   costs,
   ...(record === undefined ? {} : { record }),
+  ...(rejections === undefined ? {} : { rejections }),
   tokens: settings.tokens,
 });
 

@@ -2,6 +2,7 @@
 // team sets, and that gives up on a write that passes its time limit. The core sees one message and one answer.
 
 import type { Channel, ChannelAnswer, Message } from "../core/channel.ts";
+import type { RejectionRecord } from "../core/rejection-record.ts";
 
 /** The settings of the tries, which come from the configuration of the team. */
 export interface RetryOptions {
@@ -15,6 +16,10 @@ export interface RetryOptions {
   writeError: (line: string) => void;
   /** The wait between two tries; the tests replace it. */
   sleep?: (ms: number) => Promise<void>;
+  /** The record that gets one row for each try. Without it nothing is recorded. */
+  record?: Pick<RejectionRecord, "pushTry">;
+  /** Gives the time of a try. Without it the wrapper reads the clock. */
+  now?: () => Date;
 }
 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -54,8 +59,28 @@ export class RetryChannel implements Channel {
   async send(message: Message): Promise<ChannelAnswer> {
     const { tries, waitMs, timeLimitMs, writeError } = this.options;
     const sleep = this.options.sleep ?? realSleep;
+    const { record } = this.options;
     for (let attempt = 1; attempt <= tries; attempt += 1) {
       const answer = await tryOnce(this.inner, message, timeLimitMs);
+      if (record !== undefined) {
+        // A throw would make the core unmark a message that was sent, so a failed write gives a line instead.
+        try {
+          await record.pushTry({
+            at: this.options.now === undefined ? new Date() : this.options.now(),
+            message: {
+              level: message.level,
+              identity: message.identity,
+              startTime: message.startTime,
+              text: message.text ?? null,
+              steps: message.steps === undefined ? null : structuredClone(message.steps),
+            },
+            attempt,
+            answer: answer === "accepted" ? "accepted" : "failed",
+          });
+        } catch {
+          writeError(`channel try ${attempt} of ${tries} for event ${message.identity} (${message.startTime}) was not recorded`);
+        }
+      }
       if (answer === "accepted") {
         return "accepted";
       }

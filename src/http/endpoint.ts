@@ -11,6 +11,7 @@ import { recordStep, type Step } from "../core/step.ts";
 import { judgeResult, type Result } from "../core/result.ts";
 import type { CostSum } from "../core/cost.ts";
 import type { JudgementRecord, Recording } from "../core/judgement-record.ts";
+import type { RejectionRecord } from "../core/rejection-record.ts";
 import type { ModelSetting } from "../core/model.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
@@ -37,6 +38,8 @@ export interface EndpointOptions {
   costs?: CostSum;
   /** The record of the judgements. Without it nothing is recorded. */
   record?: JudgementRecord;
+  /** The record of rejected calls, calls that name an unknown event, late results and tries. Without it none is recorded. */
+  rejections?: RejectionRecord;
   /** The event formats by name: `POST /events/<name>` reads its body with the format of this name. */
   formats?: Record<string, EventFormat>;
   /** Takes one line for a refused call or a faulty item. Without it the endpoint writes to the error output. */
@@ -221,11 +224,30 @@ async function handle(
   hooks: ClaudeCodeHooks,
 ): Promise<void> {
   const path = (req.url ?? "").split("?")[0] as string;
+  // Each rejected call gives one row: the method, the path and the reason; never a token and never the body.
+  const reject = async (reason: string): Promise<void> => {
+    if (options.rejections === undefined) {
+      return;
+    }
+    try {
+      await options.rejections.rejectedCall({
+        at: options.now === undefined ? new Date() : options.now(),
+        method: req.method ?? "",
+        path: path.slice(0, 200),
+        reason,
+      });
+    } catch {
+      // The call stays rejected, with its answer and its line.
+      const writeError = options.writeError ?? ((line: string) => console.error(line));
+      writeError("a rejected call was not recorded");
+    }
+  };
   const problem = tokenProblem(req, known);
   if (problem !== undefined) {
     req.resume();
     const writeError = options.writeError ?? ((line: string) => console.error(line));
     writeError(`${req.method ?? ""} ${path.slice(0, 200)}: ${problem}`);
+    await reject(problem);
     answer(res, 401, { error: "a valid token is needed" }, { "www-authenticate": "Bearer" });
     return;
   }
@@ -238,6 +260,7 @@ async function handle(
     const formats = options.formats;
     if (name === undefined || formats === undefined || !Object.hasOwn(formats, name)) {
       req.resume();
+      await reject("no such address");
       answer(res, 404, { error: "no such address" });
       return;
     }
@@ -245,6 +268,7 @@ async function handle(
   }
   if (req.method !== "POST") {
     req.resume();
+    await reject("the method must be POST");
     answer(res, 405, { error: "the method must be POST" }, { allow: "POST" });
     return;
   }
@@ -254,18 +278,22 @@ async function handle(
     answer(res, 413, { error: "the body is larger than 1 MB" });
   });
   if (sent || text === undefined) {
+    if (sent) {
+      await reject("the body is larger than 1 MB");
+    }
     return;
   }
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
+    await reject("the body is not JSON");
     answer(res, 400, { error: "the body is not JSON" });
     return;
   }
   if (isHook) {
     const writeError = options.writeError ?? ((line: string) => console.error(line));
-    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, model: options.model, costs: options.costs, now: options.now, record: options.record, rules: options.rules, writeError });
+    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, model: options.model, costs: options.costs, now: options.now, record: options.record, rules: options.rules, rejections: options.rejections, writeError });
     if (outcome === "accepted") {
       // Status 200 with no body: Claude Code reads a JSON object in such an answer as the output of the hook.
       res.writeHead(200, { "content-length": 0 });
@@ -274,24 +302,26 @@ async function handle(
       answer(res, 500, { error: "the hook call failed" });
     } else {
       writeError(`${path}: ${outcome.bad}`);
+      await reject(outcome.bad);
       answer(res, 400, { error: outcome.bad });
     }
     return;
   }
   if (isSteps) {
-    await handleStep(res, options, path, body);
+    await handleStep(res, options, path, body, reject);
     return;
   }
   if (isResults) {
-    await handleResult(res, options, path, body);
+    await handleResult(res, options, path, body, reject);
     return;
   }
   if (format !== undefined) {
-    await handleFormat(res, options, path, format, body);
+    await handleFormat(res, options, path, format, body, reject);
     return;
   }
   const checked = checkEvent(body);
   if ("error" in checked) {
+    await reject(checked.error);
     answer(res, 400, { error: checked.error });
     return;
   }
@@ -322,9 +352,11 @@ async function handleStep(
   options: EndpointOptions,
   path: string,
   body: unknown,
+  reject: (reason: string) => Promise<void>,
 ): Promise<void> {
   const checked = checkStep(body);
   if ("error" in checked) {
+    await reject(checked.error);
     answer(res, 400, { error: checked.error });
     return;
   }
@@ -335,6 +367,12 @@ async function handleStep(
       writeError(
         `${path}: no event is known for the identity ${JSON.stringify(checked.step.identity)} and the start time ${JSON.stringify(checked.step.startTime)}`,
       );
+      await options.rejections?.unknownEventCall({
+        at: options.now === undefined ? new Date() : options.now(),
+        identity: checked.step.identity,
+        startTime: checked.step.startTime,
+        kind: "step",
+      });
     }
     answer(res, 200, { known });
   } catch {
@@ -348,9 +386,11 @@ async function handleResult(
   options: EndpointOptions,
   path: string,
   body: unknown,
+  reject: (reason: string) => Promise<void>,
 ): Promise<void> {
   const checked = checkResult(body);
   if ("error" in checked) {
+    await reject(checked.error);
     answer(res, 400, { error: checked.error });
     return;
   }
@@ -364,12 +404,19 @@ async function handleResult(
       options.model,
       options.costs === undefined ? undefined : { sum: options.costs, now },
       recording === undefined ? undefined : { ...recording, now },
+      options.rejections === undefined ? undefined : { record: options.rejections, now },
     );
     if (state === "unknown") {
       const writeError = options.writeError ?? ((line: string) => console.error(line));
       writeError(
         `${path}: no event is known for the identity ${JSON.stringify(checked.result.identity)} and the start time ${JSON.stringify(checked.result.startTime)}`,
       );
+      await options.rejections?.unknownEventCall({
+        at: now,
+        identity: checked.result.identity,
+        startTime: checked.result.startTime,
+        kind: "result",
+      });
     }
     answer(res, 200, { message: message?.level ?? null });
   } catch {
@@ -384,11 +431,13 @@ async function handleFormat(
   path: string,
   format: EventFormat,
   body: unknown,
+  reject: (reason: string) => Promise<void>,
 ): Promise<void> {
   const writeError = options.writeError ?? ((line: string) => console.error(line));
   const read = format.read(body);
   if ("reason" in read) {
     writeError(`${path}: ${read.reason}`);
+    await reject(read.reason);
     answer(res, 400, { error: read.reason });
     return;
   }

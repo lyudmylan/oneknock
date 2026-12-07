@@ -12,6 +12,8 @@ import { alertmanagerFormat } from "../../src/format/alertmanager.ts";
 import { checkEvent, createEndpoint, type EndpointOptions } from "../../src/http/endpoint.ts";
 import { defaultConfiguration } from "../../src/configuration.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
+import { MemorySessionStore } from "../../src/store/session.ts";
+import { MemoryRejectionRecord } from "../../src/store/rejection-record.ts";
 
 const servers: Server[] = [];
 
@@ -724,4 +726,78 @@ test("the path in the line of a rejected call is cut to 200 characters", async (
   const res = await call(url, `/${"a".repeat(5000)}`, {}, "{}");
   expect(res.status).toBe(401);
   expect(lines).toEqual([`POST /${"a".repeat(199)}: no token`]);
+});
+
+// intents/work-item-110.md, checks 1 to 3 and 9
+test("a rejected call gives a row with its method, path and reason and no team", async () => {
+  const rejections = new MemoryRejectionRecord();
+  const now = new Date("2026-11-20T08:00:00Z");
+  const { url } = await startWithStore(listChannel(), { rejections, writeError: () => {}, now: () => now });
+  const body = JSON.stringify(event({ identity: "SECRET-BODY" }));
+  await rawFetch(`${url}/events?x=1`, { method: "POST", body });
+  await rawFetch(`${url}/steps`, { method: "POST", headers: { authorization: "Bearer test-token-999999" }, body });
+  const rows = await rejections.rejectedCalls();
+  expect(rows).toEqual([
+    { team: null, at: now, method: "POST", path: "/events", reason: "no token" },
+    { team: null, at: now, method: "POST", path: "/steps", reason: "unknown token" },
+  ]);
+  // Never a token and never the body.
+  expect(JSON.stringify(rows)).not.toContain("test-token-999999");
+  expect(JSON.stringify(rows)).not.toContain("SECRET-BODY");
+});
+
+test("a failed write of the row of a rejected call changes neither the answer nor the line", async () => {
+  const failing = new MemoryRejectionRecord();
+  failing.rejectedCall = async () => {
+    throw new Error("the write failed");
+  };
+  const withRecord: string[] = [];
+  const without: string[] = [];
+  const a = await startWithStore(listChannel(), { rejections: failing, writeError: (line) => withRecord.push(line) });
+  const b = await startWithStore(listChannel(), { writeError: (line) => without.push(line) });
+  const first = await rawFetch(`${a.url}/events`, { method: "POST", body: "{}" });
+  const second = await rawFetch(`${b.url}/events`, { method: "POST", body: "{}" });
+  expect(first.status).toBe(401);
+  expect(second.status).toBe(401);
+  expect(await first.json()).toEqual(await second.json());
+  expect(first.headers.get("www-authenticate")).toBe("Bearer");
+  expect(without).toEqual(["POST /events: no token"]);
+  expect(withRecord[0]).toBe("POST /events: no token");
+});
+
+test("a call that names an unknown event gives a row", async () => {
+  const rejections = new MemoryRejectionRecord();
+  const now = new Date("2026-11-20T08:00:00Z");
+  const sessions = new MemorySessionStore();
+  await sessions.bind("s-unknown", { identity: "gone-event", startTime: STEP.startTime });
+  const { url } = await startWithStore(listChannel(), { rejections, sessions, writeError: () => {}, now: () => now });
+  await postStep(url, JSON.stringify(STEP));
+  await postResult(url, JSON.stringify(RESULT));
+  const hookBody = (extra: Record<string, unknown>): string =>
+    JSON.stringify({ session_id: "s-unknown", transcript_path: "t", cwd: "/w", permission_mode: "default", ...extra });
+  await fetch(`${url}/claude-code`, {
+    method: "POST",
+    body: hookBody({ hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: "ok", tool_use_id: "u" }),
+  });
+  await fetch(`${url}/claude-code`, {
+    method: "POST",
+    body: hookBody({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "done" }),
+  });
+  const { unknownEventCalls } = await rejections.rows();
+  expect(unknownEventCalls).toEqual([
+    { team: "first", at: now, identity: STEP.identity, startTime: STEP.startTime, kind: "step" },
+    { team: "first", at: now, identity: RESULT.identity, startTime: RESULT.startTime, kind: "result" },
+    { team: "first", at: now, identity: "gone-event", startTime: STEP.startTime, kind: "step" },
+    { team: "first", at: now, identity: "gone-event", startTime: STEP.startTime, kind: "result" },
+  ]);
+});
+
+test("with no record the endpoint answers and writes as before", async () => {
+  const lines: string[] = [];
+  const { url } = await startWithStore(listChannel(), { writeError: (line) => lines.push(line) });
+  expect((await rawFetch(`${url}/events`, { method: "POST", body: "{}" })).status).toBe(401);
+  expect(await (await postStep(url, JSON.stringify(STEP))).json()).toEqual({ known: false });
+  expect(await (await postResult(url, JSON.stringify(RESULT))).json()).toEqual({ message: null });
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toBe("POST /events: no token");
 });
