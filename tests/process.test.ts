@@ -94,11 +94,36 @@ test("a database that is not reachable ends the process with an error that holds
       ONEKNOCK_RECORD_FILE: "messages.jsonl",
       ONEKNOCK_TOKENS: TOKEN,
       ONEKNOCK_DATABASE_URL: `postgres://oneknock:${password}@127.0.0.1:1/oneknock`,
+      ONEKNOCK_DATABASE_WAIT_MS: "0",
     },
     encoding: "utf8",
     timeout: SPAWN_TIMEOUT_MS,
   });
   expect(result.status).toBe(1);
+  expect(result.stdout + result.stderr).toContain("ONEKNOCK_DATABASE_URL");
+  expect(result.stdout + result.stderr).not.toContain(password);
+  expect(result.stderr.trim().split("\n")).toHaveLength(1);
+});
+
+// intents/work-item-112.md, check 7
+test("oneknock ends after the wait when the database is not reachable", () => {
+  const password = "hunter2-not-a-real-password";
+  const started = Date.now();
+  const result = spawnSync("node", ["src/main.ts"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      ONEKNOCK_RECORD_FILE: "messages.jsonl",
+      ONEKNOCK_TOKENS: TOKEN,
+      ONEKNOCK_DATABASE_URL: `postgres://oneknock:${password}@127.0.0.1:1/oneknock`,
+      ONEKNOCK_DATABASE_WAIT_MS: "1500",
+    },
+    encoding: "utf8",
+    timeout: SPAWN_TIMEOUT_MS,
+  });
+  expect(result.status).toBe(1);
+  // It tried again until the limit.
+  expect(Date.now() - started).toBeGreaterThanOrEqual(1400);
   expect(result.stdout + result.stderr).toContain("ONEKNOCK_DATABASE_URL");
   expect(result.stdout + result.stderr).not.toContain(password);
   expect(result.stderr.trim().split("\n")).toHaveLength(1);

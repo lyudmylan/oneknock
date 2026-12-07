@@ -20,8 +20,9 @@ import { createEndpoint } from "./http/endpoint.ts";
 import { readBarkSettings, readClaudeKey, readJevKey, readNtfySettings, readSettings, type Settings } from "./settings.ts";
 import type { EventStore } from "./core/event-store.ts";
 import { MemoryEventStore } from "./store/memory.ts";
-import { connectPostgres, PostgresEventStore, PostgresSessionStore, type Pool } from "./store/postgres.ts";
+import { PostgresEventStore, PostgresSessionStore, type Pool } from "./store/postgres.ts";
 import { MemorySessionStore, type SessionStore } from "./store/session.ts";
+import { connectPostgresWithWait } from "./store/wait.ts";
 import { startTimeLimitChecks, waitForChecks } from "./time-limit-checks.ts";
 
 let settings: Settings;
@@ -52,7 +53,7 @@ try {
   process.exit(1);
 }
 
-// With the address of a database the stores live in PostgreSQL; an unreachable database ends the process here.
+// With the address of a database the stores live in PostgreSQL; a database that stays unreachable for the limit of the wait ends the process here.
 let store: EventStore = new MemoryEventStore();
 let sessions: SessionStore = new MemorySessionStore();
 let pool: Pool | undefined;
@@ -62,7 +63,7 @@ let rejections: RejectionRecord | undefined;
 let costs: CostSum = new MemoryCostSum();
 if (settings.databaseUrl !== undefined) {
   try {
-    pool = await connectPostgres(settings.databaseUrl);
+    pool = await connectPostgresWithWait(settings.databaseUrl, settings.databaseWaitMs);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

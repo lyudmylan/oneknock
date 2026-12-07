@@ -1,0 +1,40 @@
+# The installation of oneknock: oneknock and PostgreSQL. Start: `docker compose up -d`. Stop: `docker compose down`.
+# The settings come from the file `.env` (copy `.env.example`); this file holds no secret.
+services:
+  oneknock:
+    build: .
+    env_file: ${ONEKNOCK_ENV_FILE:-.env}
+    environment:
+      ONEKNOCK_HOST: 0.0.0.0
+      ONEKNOCK_PORT: "8080"
+      ONEKNOCK_RECORD_FILE: ${ONEKNOCK_RECORD_FILE:-/data/messages.jsonl}
+      ONEKNOCK_DATABASE_URL: postgres://${POSTGRES_USER:-oneknock}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-oneknock}
+    ports:
+      # The loopback address of the host only; an encrypted connection and a proxy are not part of this file.
+      - "127.0.0.1:${ONEKNOCK_PORT:-8080}:8080"
+    volumes:
+      - oneknock-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-oneknock}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-oneknock}
+    # No published port: only oneknock reaches the database.
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  oneknock-data:
+  postgres-data:
