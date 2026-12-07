@@ -45,7 +45,7 @@ test("the compose file holds oneknock and PostgreSQL with their versions and a v
 
 // intents/work-item-112.md, check 3
 test("the example of the env file holds every setting and no secret", () => {
-  const file = read(".env.example");
+  const file = read("example.env");
   const compose = read("compose.yaml");
   const names = ["ONEKNOCK_TOKENS", "ONEKNOCK_RECORD_FILE", "ONEKNOCK_PORT", "POSTGRES_USER", "POSTGRES_DB", "POSTGRES_PASSWORD"];
   for (const name of names) {
@@ -74,7 +74,7 @@ test("the README and the documents describe the installation", () => {
     expect(readme).toContain(text);
   }
   const architecture = read("docs/architecture.md");
-  for (const text of ["Dockerfile", "compose.yaml", ".env.example", "deploy/check.ts"]) {
+  for (const text of ["Dockerfile", "compose.yaml", "example.env", "deploy/check.ts"]) {
     expect(architecture).toContain(text);
   }
   expect(read("docs/product.md")).toContain("Docker Compose");

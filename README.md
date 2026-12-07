@@ -196,7 +196,7 @@ it gives no action of now.
 
 One Docker Compose file holds oneknock and PostgreSQL. It needs Docker with Compose.
 
-1. Copy `.env.example` to `.env`.
+1. Copy `example.env` to `.env`.
 2. In `.env`, replace each `change-me` value: the token in `ONEKNOCK_TOKENS` (at least 16 characters) and
    `POSTGRES_PASSWORD`. Use only letters and digits in the password: the compose file puts it into the
    database address without encoding.

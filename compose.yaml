@@ -1,5 +1,5 @@
 # The installation of oneknock: oneknock and PostgreSQL. Start: `docker compose up -d`. Stop: `docker compose down`.
-# The settings come from the file `.env` (copy `.env.example`); this file holds no secret.
+# The settings come from the file `.env` (copy `example.env`); this file holds no secret.
 services:
   oneknock:
     build: .

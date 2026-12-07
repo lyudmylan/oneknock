@@ -24,7 +24,7 @@ A team installs oneknock in its own environment with one Docker Compose file, wh
   - The data of PostgreSQL is in a named volume, so it survives `docker compose down` and a new `up`.
   - `postgres` has a health check, and `oneknock` starts after it is healthy (`depends_on` with `condition: service_healthy`).
   - The port of oneknock is published on the loopback address of the host by default; the PostgreSQL port is not published.
-- `.env.example`: the example of the env file. It names `ONEKNOCK_TOKENS`, `ONEKNOCK_RECORD_FILE`, the PostgreSQL user,
+- `example.env`: the example of the env file. It has this name, and not a name like `.env.*`, because the contract of this repo lets no run of an agent read a file with such a name, so a later run could not change the example. It names `ONEKNOCK_TOKENS`, `ONEKNOCK_RECORD_FILE`, the PostgreSQL user,
   database and password, and the port, each with a comment, and holds no real secret: the token and the password are
   marked `change-me` values that the README tells the team to replace. `.gitignore` names `.env`.
 - The wait for the database: with `ONEKNOCK_DATABASE_URL` set, `src/main.ts` tries `connectPostgres` again for a limited
@@ -38,11 +38,11 @@ A team installs oneknock in its own environment with one Docker Compose file, wh
   also after a failure. It ends with exit code 0 when the event was accepted, and with a message otherwise.
   It checks the survival of the data too: after one event it runs `docker compose stop` and `start` for the two parts and reads that a repeat of the event
   gets no second message (the open event survived in PostgreSQL).
-- `README.md`: a section "Install with Docker Compose": the steps (copy `.env.example` to `.env`, change the token and the
+- `README.md`: a section "Install with Docker Compose": the steps (copy `example.env` to `.env`, change the token and the
   password, `docker compose up -d`, send an event, `docker compose down`), where the data lives (the volume), and what the
   installation does not do (no encrypted connection, no proxy, no published image).
 - `docs/architecture.md`: the section "Where oneknock runs" or the table of parts names where the installation lives
-  (`Dockerfile`, `compose.yaml`, `.env.example`, `deploy/check.ts`) with the choices and reasons: the version of Node and of PostgreSQL are
+  (`Dockerfile`, `compose.yaml`, `example.env`, `deploy/check.ts`) with the choices and reasons: the version of Node and of PostgreSQL are
   fixed in these files; the wait for the database is in the process and the health check is in the compose file, so each start order works.
 - `docs/product.md`: the section "Parts" says that a team can install oneknock with one Docker Compose file.
 
@@ -80,7 +80,7 @@ Each check proves one sentence of the goal or of the scope.
 8. The installation works: the check starts the two parts, sends one event with a token, reads 200, shows that the open event survives a stop and a start, and removes everything.
    command: `node deploy/check.ts`
 9. The README has the section "Install with Docker Compose" with the steps, the place of the data and the limits of the installation;
-   `docs/architecture.md` names `Dockerfile`, `compose.yaml`, `.env.example` and `deploy/check.ts`; `docs/product.md` says in "Parts"
+   `docs/architecture.md` names `Dockerfile`, `compose.yaml`, `example.env` and `deploy/check.ts`; `docs/product.md` says in "Parts"
    that a team can install oneknock with one Docker Compose file. The text checks of the contract (`charter-check all charter.toml`) look only
    for forbidden text, so this test checks the content.
    test: `tests/deploy/files.test.ts::the README and the documents describe the installation`
