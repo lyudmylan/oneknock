@@ -116,3 +116,26 @@ test("each failed try gives one line", async () => {
     expect(line).not.toContain("\n");
   }
 });
+
+test("a dropped write that lands late starts no try and the next try is its own write", async () => {
+  // intents/work-item-103.md, check 5. A dropped write is not cancelled: its late effect is outside the wrapper.
+  const landed: string[] = [];
+  const releases: (() => void)[] = [];
+  const inner: Channel = {
+    send(sent: Message): Promise<ChannelAnswer> {
+      return new Promise<ChannelAnswer>((resolve) => {
+        releases.push(() => {
+          landed.push(sent.identity);
+          resolve("accepted");
+        });
+      });
+    },
+  };
+  const { channel } = wrap(inner, { tries: 2, timeLimitMs: 20 });
+  expect(await channel.send(message)).toBe("failed");
+  expect(releases).toHaveLength(2);
+  releases.forEach((release) => release());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(releases).toHaveLength(2);
+  expect(landed).toHaveLength(2);
+});
