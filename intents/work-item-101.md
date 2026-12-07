@@ -43,23 +43,28 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/knowledge/folder.test.ts::index.md, log.md and files that are not markdown are not read`
 3. A change of a file between two judgements reaches the second judgement with no restart.
    test: `tests/knowledge/folder.test.ts::a change of a file reaches the next judgement`
-4. Knowledge over the limit gives a knock with the reason, and the model is not called.
+4. Knowledge over the limit gives a knock with the reason, and the model is not called. The real limit is counted in bytes of all the texts, and no file is cut.
    test: `tests/core/result.test.ts::knowledge over the limit gets a knock with its reason`
+   test: `tests/knowledge/folder.test.ts::the limit is counted in bytes of all the texts, and no file is cut`
 5. A folder that cannot be read gives a knock with the reason.
    test: `tests/knowledge/folder.test.ts::a folder that cannot be read is a failure`
-6. With no knowledge setting, the model gets an empty list.
+6. A file that cannot be read gives a knock with the reason.
+   test: `tests/knowledge/folder.test.ts::a file that cannot be read is a failure`
+7. With no knowledge setting, the model gets an empty list.
    test: `tests/core/result.test.ts::with no knowledge setting the model gets no knowledge`
-7. The configuration holds the `knowledge` setting with the folder and the limit; a wrong field, an unknown field or a limit that is not a positive integer ends with an error that names the field and no content of a file; the default file holds no knowledge setting.
+8. The configuration holds the `knowledge` setting with the folder and the limit; a wrong field, an unknown field or a limit that is not a positive integer ends with an error that names the field and no content of a file; the default file holds no knowledge setting.
    test: `tests/configuration.test.ts::the knowledge setting is checked with its folder and its limit`
-8. The core reads no file and holds no term of the format: the existing boundary tests still pass.
+9. The core reads no file and holds no term of the format: the existing boundary tests still pass.
    test: `tests/core/boundary.test.ts::the core imports no file outside the core`
-9. The example folder of the repository is read by the source of knowledge as the tests expect.
+10. The example folder of the repository is read by the source of knowledge as the tests expect.
    test: `tests/knowledge/folder.test.ts::the example folder gives its two concepts`
-10. The product test shows scenario 26: knowledge over its limit gives a knock; the other scenarios keep their answers.
+11. The product test shows scenario 26: knowledge over its limit gives a knock; the other scenarios keep their answers.
     command: `node product-test/run.ts`
-11. The documents name the new home and the version 0.3 of the format and the setting `knowledge`.
+12. The documents name the new home and the version 0.3 of the format and the setting `knowledge`.
     test: `tests/on-call/defaults.test.ts::the documents name the knowledge setting and the home of the format`
-12. The quality gate and the contract checks pass, with the documents changed.
+13. The quality gate and the contract checks pass, with the documents changed.
+    command: `charter-gate quality --contract charter.toml`
+14. The contract checks pass.
     command: `charter-check all charter.toml`
 
 ## Manual checks
