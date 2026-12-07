@@ -630,3 +630,20 @@ test("a scenario that names rows is compared with the rows of the record", async
   report(results, (line) => lines.push(line));
   expect(lines.some((line) => line.startsWith("  known rows: "))).toBe(true);
 }, 60_000);
+
+// intents/work-item-110.md, check 10
+test("a scenario that names rejected calls is compared with their rows", async () => {
+  const unknown = event("event-rejected", true);
+  const rejected = { team: null, method: "POST", path: "/events", reason: "unknown token" };
+  const base = { database: true, token: "an-unknown-token-for-the-test", events: [unknown], messages: [] };
+  const dir = await scenarioFolder([
+    { name: "same rows", ...base, rejectedCalls: [rejected] } as unknown as Scenario,
+    { name: "another reason", ...base, rejectedCalls: [{ ...rejected, reason: "no token" }] } as unknown as Scenario,
+    { name: "no database", ...base, database: false, rejectedCalls: [rejected] } as unknown as Scenario,
+  ]);
+  const results = await runScenarios({ ...repositoryOptions, scenariosDir: dir });
+  expect(results.map((result) => result.passed)).toEqual([true, false, false]);
+  expect(results[1]?.reason).toBe("the rows of the rejected calls differ from the known answer");
+  expect(results[1]?.actualRejectedCalls?.[0]).toMatchObject(rejected);
+  expect(results[2]?.reason).toBe("a scenario that names rows must need the database");
+}, 60_000);

@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 
 import { RetryChannel } from "../../src/channel/retry.ts";
 import type { Channel, ChannelAnswer, Message } from "../../src/core/channel.ts";
+import { MemoryRejectionRecord } from "../../src/store/rejection-record.ts";
 
 const message: Message = {
   level: "knock",
@@ -45,6 +46,55 @@ function wrap(
   });
   return { channel, lines, waits };
 }
+
+// intents/work-item-110.md, check 5
+test("each try of a push gives a row with its number and its answer", async () => {
+  const record = new MemoryRejectionRecord();
+  const lines: string[] = [];
+  const channel = new RetryChannel(scripted(["throw", "failed", "accepted"]), {
+    tries: 3,
+    waitMs: 7,
+    timeLimitMs: 1000,
+    writeError: (line) => lines.push(line),
+    sleep: async () => {},
+    record,
+    now: () => new Date("2026-11-20T08:00:00Z"),
+  });
+  const steps = [{ call: "read", output: "text" }];
+  expect(await channel.send({ ...message, steps })).toBe("accepted");
+  const { pushTries } = await record.rows();
+  expect(pushTries.map((row) => [row.attempt, row.answer])).toEqual([
+    [1, "failed"],
+    [2, "failed"],
+    [3, "accepted"],
+  ]);
+  expect(pushTries[0]).toEqual({
+    team: "first",
+    at: new Date("2026-11-20T08:00:00Z"),
+    message: { level: "knock", identity: "event-1", startTime: "2026-11-20T08:00:00Z", text: "SECRET RESULT TEXT", steps },
+    attempt: 1,
+    answer: "failed",
+  });
+  // The lines of the failed tries stay as they are.
+  expect(lines).toHaveLength(2);
+});
+
+test("a failed write of the row of a try keeps the answer and gives one line", async () => {
+  const lines: string[] = [];
+  const channel = new RetryChannel(scripted([]), {
+    tries: 3,
+    waitMs: 7,
+    timeLimitMs: 1000,
+    writeError: (line) => lines.push(line),
+    record: {
+      async pushTry(): Promise<void> {
+        throw new Error("the write failed");
+      },
+    },
+  });
+  expect(await channel.send(message)).toBe("accepted");
+  expect(lines).toEqual(["channel try 1 of 3 for event event-1 (2026-11-20T08:00:00Z) was not recorded"]);
+});
 
 test("a failed write is tried again until it is accepted", async () => {
   const inner = scripted(["throw", "failed", "accepted"]);

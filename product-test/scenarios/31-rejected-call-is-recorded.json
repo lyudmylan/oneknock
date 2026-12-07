@@ -1,0 +1,13 @@
+{
+  "name": "a rejected call gives a row with its method, path and reason, and no token",
+  "database": true,
+  "token": "a-token-that-oneknock-does-not-know",
+  "events": [
+    { "state": "open", "identity": "event-1", "startTime": "2026-11-20T08:00:00Z", "urgent": true }
+  ],
+  "messages": [],
+  "rows": [],
+  "rejectedCalls": [
+    { "team": null, "method": "POST", "path": "/events", "reason": "unknown token" }
+  ]
+}

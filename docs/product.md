@@ -33,8 +33,12 @@ leaves its values empty, and the row says why with its rule; a failed call that 
 push does not remove the row: it holds the action that was asked. Each row holds its team. What can stand in a row: the
 record keeps the text of log lines, the steps and the text of the result as the agent gave them, and the values of the
 event as the detector gave them, with no cleaning, so customer data that stands in them stands in the record. The record
-holds no key and no password. The rejected calls, the late results, the tries of a push, the time that a row is kept,
-and a way to read the record come later. With no database oneknock records nothing.
+holds no key and no password. The record also holds what did not lead to a normal judgement, in four kinds of rows: each
+rejected call (the time, the method, the path and the reason, never a token and never the body; the row has no team,
+because the sender is not known), each call of an agent that names an event that oneknock does not know, each late
+result (a result after the knock of the time limit or after the close of the event, with its text), and each try of a
+push (the message, the number of the try, the answer of the channel, "accepted" or "failed", and the time). The time
+that a row is kept and a way to read the record come later. With no database oneknock records nothing.
 
 A channel answers "accepted" or "failed". When a push fails, oneknock tries it again: the setting `channelTries` of the
 configuration sets the number of tries for one message (default 3; one means no second try), `channelWaitMs` the wait between two tries (default 1000 milliseconds), and

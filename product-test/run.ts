@@ -12,6 +12,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readMessages } from "../src/channel/recording.ts";
 import type { Message } from "../src/core/channel.ts";
 import { PostgresJudgementRecord } from "../src/store/judgement-record.ts";
+import { PostgresRejectionRecord } from "../src/store/rejection-record.ts";
 import { connectPostgres } from "../src/store/postgres.ts";
 
 /**
@@ -98,6 +99,8 @@ export interface Scenario {
    * rows must be the same. Without it the runner reads no row.
    */
   rows?: Array<Record<string, unknown>>;
+  /** The known answer for the rows of the rejected calls, compared as `rows` are; the scenario must need the database. */
+  rejectedCalls?: Array<Record<string, unknown>>;
 }
 
 /** The result of one scenario. */
@@ -112,6 +115,8 @@ export interface ScenarioResult {
   /** The known answer for the rows and the rows of the record, for a scenario that names rows. */
   expectedRows?: Array<Record<string, unknown>>;
   actualRows?: Array<Record<string, unknown>>;
+  expectedRejectedCalls?: Array<Record<string, unknown>>;
+  actualRejectedCalls?: Array<Record<string, unknown>>;
 }
 
 export interface RunOptions {
@@ -203,6 +208,17 @@ async function readRows(url: string): Promise<Array<Record<string, unknown>>> {
   }
 }
 
+/** Reads the rows of the rejected calls from the database of a scenario. */
+async function readRejectedCalls(url: string): Promise<Array<Record<string, unknown>>> {
+  const pool = await connectPostgres(url);
+  try {
+    const rows = await new PostgresRejectionRecord(pool).rejectedCalls();
+    return JSON.parse(JSON.stringify(rows)) as Array<Record<string, unknown>>;
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
 /** The rows have the same number, and each known row holds the values of the row of the record at its place. */
 export function rowsMatch(expected: Array<Record<string, unknown>>, actual: Array<Record<string, unknown>>): boolean {
   return (
@@ -223,6 +239,13 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
   };
   if (scenario.rows !== undefined) {
     result.expectedRows = scenario.rows;
+    if (scenario.database !== true) {
+      result.reason = "a scenario that names rows must need the database";
+      return result;
+    }
+  }
+  if (scenario.rejectedCalls !== undefined) {
+    result.expectedRejectedCalls = scenario.rejectedCalls;
     if (scenario.database !== true) {
       result.reason = "a scenario that names rows must need the database";
       return result;
@@ -312,6 +335,9 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
     if (scenario.rows !== undefined && database !== undefined) {
       result.actualRows = await readRows(database.url);
     }
+    if (scenario.rejectedCalls !== undefined && database !== undefined) {
+      result.actualRejectedCalls = await readRejectedCalls(database.url);
+    }
     code = await stopProcess(child);
     if (code !== 0) {
       result.reason = `oneknock ended with the exit code ${String(code)}, not 0`;
@@ -323,6 +349,10 @@ async function runScenario(file: string, scenario: Scenario, options: RunOptions
     }
     if (scenario.rows !== undefined && !rowsMatch(scenario.rows, result.actualRows ?? [])) {
       result.reason = "the rows of the record differ from the known answer";
+      return result;
+    }
+    if (scenario.rejectedCalls !== undefined && !rowsMatch(scenario.rejectedCalls, result.actualRejectedCalls ?? [])) {
+      result.reason = "the rows of the rejected calls differ from the known answer";
       return result;
     }
     result.passed = true;
@@ -372,6 +402,10 @@ export function report(results: ScenarioResult[], write: (line: string) => void 
       if (result.expectedRows !== undefined) {
         write(`  known rows: ${JSON.stringify(result.expectedRows)}`);
         write(`  rows: ${JSON.stringify(result.actualRows ?? [])}`);
+      }
+      if (result.expectedRejectedCalls !== undefined) {
+        write(`  known rejected calls: ${JSON.stringify(result.expectedRejectedCalls)}`);
+        write(`  rejected calls: ${JSON.stringify(result.actualRejectedCalls ?? [])}`);
       }
     }
   }
