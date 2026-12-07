@@ -562,7 +562,8 @@ test("the cost limit does not change an inconclusive result", async () => {
 const KNOWLEDGE_FILE = { path: "a.md", text: "a" };
 
 test("the cost limit does not change a result that a rule decides", async () => {
-  // A rule that decided the event (here a knock) leaves a result with no model call and no cost knock.
+  // Rules decide at the event only; no rule kind decides at the result. So the case is the result of an event that
+  // a rule already decided (here a knock): no model call and no cost knock, though the sum is above the limit.
   const recorder = recordingModel([{ confidence: 0.9, output: "o", cost: 5 }]);
   const sum = new MemoryCostSum();
   await sum.add("2026-11-20", 100);
