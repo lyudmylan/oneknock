@@ -165,6 +165,7 @@ export function claudeModel(options: ClaudeOptions): Model {
       if (confidence === undefined) {
         return { failure: "the answer of the Claude API holds no number from 0 to 1", ...withCost };
       }
+      // ModelOutput requires a cost for a number; with no usable usage the cost is 0 (see the architecture row).
       return { confidence, output: JSON.stringify(message), cost: cost ?? 0 };
     },
   };
