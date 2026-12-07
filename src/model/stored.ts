@@ -27,16 +27,19 @@ export function storedModel(file: string): Model {
         return { failure: "the stored output is not an object" };
       }
       const { confidence, output, cost } = entry as Record<string, unknown>;
+      const hasCost = typeof cost === "number" && Number.isFinite(cost) && cost >= 0;
+      // An entry with no usable number still reports its cost, so the sum of the day counts the call.
+      const withCost = hasCost ? { cost } : {};
       if (typeof confidence !== "number" || !Number.isFinite(confidence)) {
-        return { failure: "the stored output holds no number" };
+        return { failure: "the stored output holds no number", ...withCost };
       }
       if (confidence < 0 || confidence > 1) {
-        return { failure: "the stored number is not from 0 to 1" };
+        return { failure: "the stored number is not from 0 to 1", ...withCost };
       }
       return {
         confidence,
         output: typeof output === "string" ? output : JSON.stringify(entry),
-        cost: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : 0,
+        cost: hasCost ? cost : 0,
       };
     },
   };

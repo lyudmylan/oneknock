@@ -75,6 +75,20 @@ test("the documents name the default file of the on-call use case", () => {
   expect(readFileSync(join(root, "docs", "product.md"), "utf8")).toContain(file);
 });
 
+// intents/work-item-102.md, check 11
+test("the documents name the cost limit setting and say that the sum lives in memory", () => {
+  const product = readFileSync(join(root, "docs", "product.md"), "utf8");
+  const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
+  const lines = architecture.split("\n");
+  for (const text of [product, architecture]) {
+    expect(text).toContain("`costLimitPerDay`");
+    expect(text).toMatch(/in memory/);
+    expect(text).toMatch(/restart starts it at zero/);
+  }
+  expect(lines.find((line) => line.startsWith("| Model |"))).toContain("`costLimitPerDay`");
+  expect(lines.find((line) => line.startsWith("| Start of the process |"))).toContain("`costLimitPerDay`");
+});
+
 // intents/work-item-101.md, check 11
 test("the documents name the knowledge setting and the home of the format", () => {
   const product = readFileSync(join(root, "docs", "product.md"), "utf8");
