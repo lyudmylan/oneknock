@@ -188,6 +188,8 @@ test("a failure with usage reports its cost", async () => {
   expect(await model(url).judge(input)).toEqual({
     failure: "the answer of Jev holds no probability",
     cost: 0.042,
+    // The answer names the exact model, and the record keeps it also for a failure.
+    model: "jev-1.14.0",
   });
   await new Promise((resolve) => server?.close(resolve));
   server = undefined;

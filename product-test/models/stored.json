@@ -1,5 +1,5 @@
 {
-  "event-above": { "confidence": 0.9, "output": "A person is needed: the disk is still full.", "cost": 0.01 },
+  "event-above": { "confidence": 0.9, "output": "A person is needed: the disk is still full.", "cost": 0.01, "model": "stored-model-1" },
   "event-below": { "confidence": 0.2, "output": "No person is needed: the service restarted.", "cost": 0.01 },
   "event-failure": { "output": "I cannot tell.", "cost": 0.01 }
 }

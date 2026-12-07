@@ -3,7 +3,8 @@
 
 import { sendOrThrow, type Channel, type Message } from "./channel.ts";
 import { dayOf, type CostSum } from "./cost.ts";
-import type { EventStore, StateBeforeResult } from "./event-store.ts";
+import type { EventStore, StateBeforeResult, StepRecord } from "./event-store.ts";
+import type { JudgementRow, Recording } from "./judgement-record.ts";
 import type { KnowledgeFile, ModelOutput, ModelSetting } from "./model.ts";
 
 /** The rule of a quiet message for a result that comes after the event closed. */
@@ -26,12 +27,22 @@ export const costLimitRule = (sum: number, limit: number): string =>
 /** The rule of a knock when the model gives no judgement. */
 export const modelFailureRule = (reason: string): string => `the model gave no judgement: ${reason}`;
 
+/** The reason of a judgement with no message: the event of the result is not known. */
+export const UNKNOWN_EVENT_RULE = "no event is known for the result";
+/** The reason of a judgement with no message: the event has its result already. */
+export const SECOND_RESULT_RULE = "the event has its result already, so a second result starts nothing";
+
 /** A result: its event, whether the agent marks it as inconclusive, and its text. */
 export interface Result {
   identity: string;
   startTime: string;
   inconclusive: boolean;
   text: string;
+}
+
+/** The record of the judgements with the time of the judgement, which the core does not read from a clock. */
+export interface ResultRecording extends Recording {
+  now: Date;
 }
 
 /** The sum of the cost of the day, and the time of the judgement, from which the core takes the day. */
@@ -47,7 +58,7 @@ export interface ResultJudgement {
 }
 
 /** Calls the model under its time limit. An error, a late call and an output with no number are failures. */
-async function callModel(result: Result, setting: ModelSetting): Promise<ModelOutput> {
+async function callModel(result: Result, setting: ModelSetting, taken: KnowledgeFile[]): Promise<ModelOutput> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<ModelOutput>((resolve) => {
     timer = setTimeout(() => resolve({ failure: "the call passed its time limit" }), setting.timeLimitMs);
@@ -63,6 +74,7 @@ async function callModel(result: Result, setting: ModelSetting): Promise<ModelOu
             return { failure: `the knowledge was not read: ${error instanceof Error ? error.message : String(error)}` };
           }
         }
+        taken.push(...knowledge);
         return await setting.model.judge({
           identity: result.identity,
           startTime: result.startTime,
@@ -103,13 +115,48 @@ export async function judgeResult(
   store: EventStore,
   model?: ModelSetting,
   costs?: CostContext,
+  recording?: ResultRecording,
 ): Promise<ResultJudgement> {
   const { identity, startTime, text } = result;
+  // One row for each judgement; the failure of its write reaches the caller.
+  const taken: KnowledgeFile[] = [];
+  let steps: StepRecord[] = [];
+  let used: ModelOutput | undefined;
+  const write = async (rule: string, action: JudgementRow["action"]): Promise<void> => {
+    if (recording === undefined) {
+      return;
+    }
+    const cost: unknown = used?.cost;
+    const answered: unknown = used?.model;
+    await recording.record.write({
+      moment: "result",
+      at: recording.now,
+      identity,
+      startTime,
+      event: null,
+      resultText: text,
+      inconclusive: result.inconclusive,
+      steps,
+      knowledge: taken.map((file) => ({ path: file.path, text: file.text })),
+      rules: recording.rules.map((item) => structuredClone(item)),
+      model: model?.description === undefined ? null : structuredClone(model.description),
+      instruction: model?.instruction ?? null,
+      threshold: model?.threshold ?? null,
+      timeLimitSeconds: null,
+      rule,
+      confidence: used !== undefined && "confidence" in used ? used.confidence : null,
+      modelOutput: used !== undefined && "output" in used ? used.output : null,
+      modelName: typeof answered === "string" ? answered : null,
+      cost: typeof cost === "number" && Number.isFinite(cost) ? cost : null,
+      action,
+    });
+  };
   const state = await store.markResult(identity, startTime);
   if (state === "unknown" || state === "has result") {
+    await write(state === "unknown" ? UNKNOWN_EVENT_RULE : SECOND_RESULT_RULE, "none");
     return { state, message: undefined };
   }
-  let message: Message;
+  let message: Message | undefined;
   try {
     let level: Message["level"];
     let rule: string;
@@ -132,7 +179,8 @@ export async function judgeResult(
         if (limit !== undefined && sum >= limit) {
           rule = costLimitRule(sum, limit);
         } else {
-          const output = await callModel(result, model);
+          const output = await callModel(result, model, taken);
+          used = output;
           const cost: unknown = output.cost;
           if (costs !== undefined && day !== undefined && typeof cost === "number" && Number.isFinite(cost) && cost > 0) {
             await costs.sum.add(day, cost);
@@ -148,18 +196,24 @@ export async function judgeResult(
         }
       }
     }
-    message = { level, identity, startTime, rule, text };
-    if (level === "knock") {
-      // An event with no step gets no value `steps`, as at the time limit.
-      const steps = await store.steps(identity, startTime);
-      if (steps.length > 0) {
-        message.steps = steps;
-      }
+    const asked: Message = { level, identity, startTime, rule, text };
+    if (level === "knock" || recording !== undefined) {
+      steps = await store.steps(identity, startTime);
     }
-    await sendOrThrow(channel, message);
+    if (level === "knock" && steps.length > 0) {
+      // An event with no step gets no value `steps`, as at the time limit.
+      asked.steps = steps;
+    }
+    message = asked;
+    await sendOrThrow(channel, asked);
   } catch (error) {
     await store.unmarkResult(identity, startTime);
+    if (message !== undefined) {
+      // The row stays: it holds the action that was asked.
+      await write(message.rule, message.level);
+    }
     throw error;
   }
+  await write(message.rule, message.level);
   return { state, message };
 }

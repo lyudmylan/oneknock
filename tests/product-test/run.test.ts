@@ -610,3 +610,23 @@ process.on("SIGTERM", () => process.exit(0));
   expect(pids).toHaveLength(2);
   expect(pids[0]).not.toBe(pids[1]);
 });
+
+// intents/work-item-109.md, check 12
+test("a scenario that names rows is compared with the rows of the record", async () => {
+  const urgent = event("event-rows", true);
+  const row = { team: "first", moment: "event", identity: "event-rows", rule: "an urgent event gets a knock", action: "knock" };
+  const dir = await scenarioFolder([
+    { name: "same rows", database: true, events: [urgent], messages: [knock("event-rows")], rows: [row] } as unknown as Scenario,
+    { name: "another value", database: true, events: [urgent], messages: [knock("event-rows")], rows: [{ ...row, action: "none" }] } as unknown as Scenario,
+    { name: "another number of rows", database: true, events: [urgent], messages: [knock("event-rows")], rows: [] } as unknown as Scenario,
+    { name: "no database", events: [urgent], messages: [knock("event-rows")], rows: [row] } as unknown as Scenario,
+  ]);
+  const results = await runScenarios({ ...repositoryOptions, scenariosDir: dir });
+  expect(results.map((result) => result.passed)).toEqual([true, false, false, false]);
+  expect(results[1]?.reason).toBe("the rows of the record differ from the known answer");
+  expect(results[1]?.actualRows?.[0]).toMatchObject(row);
+  expect(results[3]?.reason).toBe("a scenario that names rows must need the database");
+  const lines: string[] = [];
+  report(results, (line) => lines.push(line));
+  expect(lines.some((line) => line.startsWith("  known rows: "))).toBe(true);
+}, 60_000);
