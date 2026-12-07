@@ -136,6 +136,13 @@ minutes. A second use case comes later.
   limit and at the result with rules, and a result that no rule decides goes to the model of the
   configuration (the kinds `stored`, `jev` and `claude`). It keeps the steps of the agent for each event, and a knock that
   comes from a result, or from the time limit, holds them. The rest is not built yet.
+- The replay is a command, `node src/replay.ts`. A person who changes a rule or the threshold runs it to see
+  what each judgement of the record gives now. It reads the rows of one team, applies the rules and the
+  threshold of today to the saved output of the model, and prints the action of then and the action of now,
+  with the counts at the end: kept, changed, and needs a new call. It calls no model, sends no message and
+  changes no row. It proves what the rules and the threshold of today give for the output of then. It does
+  not prove how a new model or a new instruction would judge: for such a judgement it gives no action of now
+  and says that it needs a new call, which is an evaluation.
 - The on-call use case holds the default rules, the default model with its instruction and its
   threshold, the template of alert rules, the lab scenarios and the results. Today it holds one thing: the
   default configuration file `on-call/configuration.json`, with the rule "an urgent event gets a knock",

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 
 import type { JudgementRow } from "../../src/core/judgement-record.ts";
 import { MemoryJudgementRecord, PostgresJudgementRecord } from "../../src/store/judgement-record.ts";
-import { connectPostgres, type Pool } from "../../src/store/postgres.ts";
+import { connectPostgres, connectPostgresReadOnly, type Pool } from "../../src/store/postgres.ts";
 import { startTestPostgres, type TestPostgres } from "./postgres-server.ts";
 
 let server: TestPostgres;
@@ -40,6 +40,46 @@ const row: JudgementRow = {
   cost: 0.000123,
   action: "knock",
 };
+
+// intents/work-item-111.md, check 8
+test("a read of the rows by range sees the rows of its team only", async () => {
+  const url = await server.newDatabase();
+  const pool = await connectPostgres(url);
+  pools.push(pool);
+  const mine = new PostgresJudgementRecord(pool);
+  const other = new PostgresJudgementRecord(pool, "other");
+  await mine.write(row);
+  await other.write({ ...row, identity: "event-2" });
+  await mine.write({ ...row, identity: "event-3", at: new Date("2026-11-22T08:00:00Z") });
+
+  const from = new Date("2026-11-20T00:00:00Z");
+  const to = new Date("2026-11-21T00:00:00Z");
+  const inRange = await mine.rowsInRange(from, to);
+  expect(inRange.map((item) => [item.team, item.identity])).toEqual([["first", "event-1"]]);
+  expect((await other.rowsInRange(from, to)).map((item) => item.identity)).toEqual(["event-2"]);
+  expect(await mine.rowsOfEvent("event-2", row.startTime)).toEqual([]);
+  expect((await other.rowsOfEvent("event-2", row.startTime)).map((item) => item.team)).toEqual(["other"]);
+  // The end of the range is not included.
+  expect(await mine.rowsInRange(from, row.at)).toEqual([]);
+
+  // The same reads on the store in memory, which holds one team.
+  const memory = new MemoryJudgementRecord();
+  await memory.write(row);
+  expect((await memory.rowsInRange(from, to)).map((item) => item.identity)).toEqual(["event-1"]);
+  expect(await memory.rowsOfEvent("event-1", row.startTime)).toHaveLength(1);
+
+  // The connection for reading only refuses a write, and it makes no table.
+  const reader = await connectPostgresReadOnly(url);
+  pools.push(reader);
+  expect((await new PostgresJudgementRecord(reader).rowsInRange(from, to)).length).toBe(1);
+  expect((await reader.query("SHOW default_transaction_read_only")).rows[0]).toEqual({ default_transaction_read_only: "on" });
+  // 25006: read_only_sql_transaction, the refusal of the database and no other cause.
+  await expect(new PostgresJudgementRecord(reader).write(row)).rejects.toMatchObject({ code: "25006" });
+  const empty = await server.newDatabase();
+  const fresh = await connectPostgresReadOnly(empty);
+  pools.push(fresh);
+  await expect(new PostgresJudgementRecord(fresh).rowsInRange(from, to)).rejects.toThrow();
+});
 
 // intents/work-item-109.md, check 7
 test("a row holds its team and survives a new store on the same database", async () => {

@@ -22,11 +22,15 @@ export const modelKnockRule = (confidence: number, threshold: number): string =>
 /** The rule of a quiet message below the threshold of the model. */
 export const modelQuietRule = (confidence: number, threshold: number): string =>
   `the model confidence ${confidence} is below the threshold ${threshold}`;
+/** The start of the rule of a knock when the cost limit of the day is reached. */
+export const COST_LIMIT_RULE_START = "the limit of the cost of the day is reached";
 /** The rule of a knock when the sum of the cost of the day is at the limit or above it. */
 export const costLimitRule = (sum: number, limit: number): string =>
-  `the limit of the cost of the day is reached: the sum ${sum} is at or above the limit ${limit} US dollars`;
+  `${COST_LIMIT_RULE_START}: the sum ${sum} is at or above the limit ${limit} US dollars`;
+/** The start of the rule of a knock when the model gives no judgement. */
+export const MODEL_FAILURE_RULE_START = "the model gave no judgement";
 /** The rule of a knock when the model gives no judgement. */
-export const modelFailureRule = (reason: string): string => `the model gave no judgement: ${reason}`;
+export const modelFailureRule = (reason: string): string => `${MODEL_FAILURE_RULE_START}: ${reason}`;
 
 /** The reason of a judgement with no message: the event of the result is not known. */
 export const UNKNOWN_EVENT_RULE = "no event is known for the result";
