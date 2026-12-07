@@ -290,3 +290,41 @@ test("the settings of the tries are checked", async () => {
     expect(message, field).toContain(field);
   }
 });
+
+// intents/work-item-104.md, check 7
+test("the channel kind and the server are checked", async () => {
+  const read = (data: unknown) => withFile(JSON.stringify(data), (path) => readConfiguration(path));
+  const message = (data: unknown) =>
+    withFile(JSON.stringify(data), (path) => {
+      try {
+        readConfiguration(path);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return "";
+    });
+  expect(defaultConfiguration().channel).toEqual({ kind: "recording" });
+  expect((await read({})).channel).toEqual({ kind: "recording" });
+  expect((await read({ channel: { kind: "recording" } })).channel).toEqual({ kind: "recording" });
+  expect((await read({ channel: { kind: "bark" } })).channel).toEqual({ kind: "bark", server: "https://api.day.app" });
+  expect((await read({ channel: { kind: "bark", server: "https://bark.example.test:8443" } })).channel).toEqual({
+    kind: "bark",
+    server: "https://bark.example.test:8443",
+  });
+  const wrong: [string, unknown][] = [
+    ["channel", "bark"],
+    ["channel.kind", { kind: "pager" }],
+    ["channel.kind", {}],
+    ["channel.server", { kind: "bark", server: "" }],
+    ["channel.server", { kind: "bark", server: "not an address" }],
+    ["channel.server", { kind: "bark", server: "ftp://bark.example.test" }],
+    ["channel.server", { kind: "bark", server: "https://bark.example.test/?a=1" }],
+    ["channel.server", { kind: "bark", server: "https://bark.example.test/#x" }],
+    ["channel.server", { kind: "bark", server: "https://user:pass@bark.example.test" }],
+    ["channel.server", { kind: "recording", server: "https://bark.example.test" }],
+    ["channel.deviceKey", { kind: "bark", deviceKey: "x" }],
+  ];
+  for (const [field, channel] of wrong) {
+    expect(await message({ channel }), field).toContain(field);
+  }
+});

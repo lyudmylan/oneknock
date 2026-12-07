@@ -2,28 +2,37 @@
 
 import type { AddressInfo } from "node:net";
 
+import type { Channel } from "./core/channel.ts";
+import { BarkChannel } from "./channel/bark.ts";
 import { RecordingChannel } from "./channel/recording.ts";
 import { RetryChannel } from "./channel/retry.ts";
 import { readConfiguration, type Configuration } from "./configuration.ts";
 import { MemoryCostSum } from "./cost/memory.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
 import { createEndpoint } from "./http/endpoint.ts";
-import { readSettings, type Settings } from "./settings.ts";
+import { readBarkSettings, readSettings, type Settings } from "./settings.ts";
 import { MemoryEventStore } from "./store/memory.ts";
 import { startTimeLimitChecks, waitForChecks } from "./time-limit-checks.ts";
 
 let settings: Settings;
 let configuration: Configuration;
+let inner: Channel;
 try {
   settings = readSettings(process.env);
   configuration = readConfiguration(settings.configFile);
+  if (configuration.channel.kind === "bark") {
+    // The device key and the key of the encryption are settings of the process, never of the file.
+    inner = new BarkChannel({ server: configuration.channel.server, ...readBarkSettings(process.env) });
+  } else {
+    inner = new RecordingChannel(settings.recordFile);
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 
 // Each failed try gives one line to the error output, until the record store holds each try.
-const channel = new RetryChannel(new RecordingChannel(settings.recordFile), {
+const channel = new RetryChannel(inner, {
   tries: configuration.channelTries,
   waitMs: configuration.channelWaitMs,
   timeLimitMs: configuration.channelTimeLimitMs,

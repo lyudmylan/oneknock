@@ -41,6 +41,33 @@ settings of the process, and no token stands in this file. The default file read
 }
 ```
 
+## Connect an iPhone
+
+oneknock sends a knock and a quiet message to an iPhone through the app [Bark](https://github.com/Finb/Bark).
+It encrypts the content of each push with a key that only the phone holds, so the Bark server sees no text.
+
+1. Install the app Bark on the phone and allow its notifications. Allow critical alerts too: without that
+   permission a knock is a normal push and does not ring in the silent mode.
+2. Set the key of the encryption in the app: the setting for encryption, algorithm AES-128-CBC, a key of
+   exactly 16 characters of your own choice, and a mode with an IV. The app shows the device key of the phone.
+3. Give oneknock the two values as settings of its process, never in a file or in the repository, as in the
+   first block below.
+4. Select the channel in your copy of the configuration file, as in the second block below. The `server` is
+   optional, holds no query, no fragment and no credentials, and defaults to the public server `https://api.day.app`; name your own Bark server there if you run one.
+
+```sh
+export ONEKNOCK_BARK_DEVICE_KEY=<the device key that the app shows>
+export ONEKNOCK_BARK_KEY=<the key of 16 characters that you set in the app>
+```
+
+```json
+{ "channel": { "kind": "bark", "server": "https://api.day.app" } }
+```
+
+A knock is a push of the level `critical` that repeats its sound for 30 seconds, and a quiet message is a push of
+the level `passive` that lights no screen. A push over 2500 bytes of content is cut, and it says so. A missing
+or wrong value of the two settings ends oneknock at its start with an error that names the variable.
+
 ## Connect an agent on Claude Code
 
 A team connects its agent on Claude Code with configuration only. Set the token of oneknock in the

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import type { KnowledgeSource, ModelSetting } from "./core/model.ts";
 import type { Action, EventValue, Rule } from "./core/rule.ts";
+import { DEFAULT_BARK_SERVER } from "./channel/bark.ts";
 import { alertmanagerFormat } from "./format/alertmanager.ts";
 import type { EventFormat } from "./format/event-format.ts";
 import { folderKnowledge } from "./knowledge/folder.ts";
@@ -29,7 +30,12 @@ export interface Configuration {
   channelWaitMs: number;
   /** The time limit of one write of the channel, in milliseconds. */
   channelTimeLimitMs: number;
+  /** The channel that sends the messages; the recording channel when the file names none. */
+  channel: ChannelSetting;
 }
+
+/** The channel of the file: the recording channel, or Bark with the address of its server. */
+export type ChannelSetting = { kind: "recording" } | { kind: "bark"; server: string };
 
 /** The default file of the on-call use case, by a path from the location of this module. */
 export const DEFAULT_CONFIGURATION_FILE = fileURLToPath(new URL("../on-call/configuration.json", import.meta.url));
@@ -126,6 +132,35 @@ function readFormat(item: unknown, field: string): EventFormat {
   });
 }
 
+function readChannel(item: unknown, field: string): ChannelSetting {
+  if (!isObject(item)) {
+    throw fault(field, "must be an object");
+  }
+  const kind = item["kind"];
+  if (kind === "recording") {
+    onlyKeys(item, ["kind"], field);
+    return { kind };
+  }
+  if (kind !== "bark") {
+    throw fault(`${field}.kind`, 'must be "recording" or "bark"');
+  }
+  onlyKeys(item, ["kind", "server"], field);
+  const server = Object.hasOwn(item, "server") ? readText(item["server"], `${field}.server`) : DEFAULT_BARK_SERVER;
+  let address: URL;
+  try {
+    address = new URL(server);
+  } catch {
+    throw fault(`${field}.server`, "must be an address that starts with http:// or https://");
+  }
+  if (address.protocol !== "http:" && address.protocol !== "https:") {
+    throw fault(`${field}.server`, "must be an address that starts with http:// or https://");
+  }
+  if (address.search !== "" || address.hash !== "" || address.username !== "" || address.password !== "") {
+    throw fault(`${field}.server`, "must hold no query, no fragment and no credentials");
+  }
+  return { kind, server };
+}
+
 function readModel(item: unknown, field: string): ModelSetting {
   if (!isObject(item)) {
     throw fault(field, "must be an object");
@@ -180,7 +215,7 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
   if (!isObject(data)) {
     throw fault("the file", "must hold one JSON object");
   }
-  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model", "knowledge", "costLimitPerDay", ...CHANNEL_FIELDS], "");
+  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model", "knowledge", "costLimitPerDay", "channel", ...CHANNEL_FIELDS], "");
   if (base === undefined) {
     for (const field of ["rules", "timeLimitSeconds", "formats", ...CHANNEL_FIELDS]) {
       if (!Object.hasOwn(data, field)) {
@@ -195,7 +230,11 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
     channelTries: 1,
     channelWaitMs: 0,
     channelTimeLimitMs: 1,
+    channel: { kind: "recording" },
   };
+  if (Object.hasOwn(data, "channel")) {
+    result.channel = readChannel(data["channel"], "channel");
+  }
   if (Object.hasOwn(data, "rules")) {
     const rules = data["rules"];
     if (!Array.isArray(rules)) {
