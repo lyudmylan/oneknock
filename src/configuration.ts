@@ -155,6 +155,9 @@ function readChannel(item: unknown, field: string): ChannelSetting {
   if (address.protocol !== "http:" && address.protocol !== "https:") {
     throw fault(`${field}.server`, "must be an address that starts with http:// or https://");
   }
+  if (address.search !== "" || address.hash !== "" || address.username !== "" || address.password !== "") {
+    throw fault(`${field}.server`, "must hold no query, no fragment and no credentials");
+  }
   return { kind, server };
 }
 

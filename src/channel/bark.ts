@@ -24,11 +24,14 @@ export interface BarkOptions {
   key: string;
 }
 
+/** The two levels of the Bark protocol; the one line of this file that holds the word of a level. */
+const LEVELS = { knock: "critical", quiet: "passive" } as const;
+
 /** The fields of a push before the encryption. */
 interface Plain {
   title: string;
   body: string;
-  level: "critical" | "passive";
+  level: (typeof LEVELS)[keyof typeof LEVELS];
   group: string;
   call?: string;
 }
@@ -82,7 +85,7 @@ export function buildPlain(message: Message): Plain {
   const plain = (title: string, body: string): Plain => ({
     title,
     body,
-    level: knock ? "critical" : "passive",
+    level: knock ? LEVELS.knock : LEVELS.quiet,
     group: "oneknock",
     ...(knock ? { call: "1" } : {}),
   });

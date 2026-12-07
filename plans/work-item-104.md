@@ -36,7 +36,9 @@ Intent: `intents/work-item-104.md`, checks 1 to 15.
 - `tests/channel/bark.test.ts` (new), `tests/configuration.test.ts`, `tests/settings.test.ts`,
   `tests/on-call/defaults.test.ts`
 - `tests/on-call/defaults.test.ts` also: the Bark level `critical` is a name of the Bark protocol, so the
-  search for the on-call value `critical` skips `src/channel/bark.ts`.
+  search for the on-call value `critical` skips one line of `src/channel/bark.ts`, the constant `LEVELS`;
+  any other line of that file with the word still fails.
+- `src/configuration.ts` also: the address of the Bark server holds no query, fragment or credentials.
 
 ## Tests
 

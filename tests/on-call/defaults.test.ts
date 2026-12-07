@@ -29,10 +29,14 @@ test("no file under src holds a value of the on-call use case", () => {
   // A search that reads no file is a broken check.
   expect(files.length).toBeGreaterThan(0);
   const found = files.flatMap((file) => {
-    const text = readFileSync(file, "utf8");
-    // `critical` is also a level of the Bark protocol, so the Bark channel is the one file that may hold it.
-    const bark = relative(root, file) === join("src", "channel", "bark.ts");
-    return values.filter(([name, pattern]) => !(bark && name === "the value") && pattern.test(text)).map(([name]) => `${relative(root, file)}: ${name}`);
+    let text = readFileSync(file, "utf8");
+    // `critical` is also a level of the Bark protocol. The Bark channel may hold it on one line only, the
+    // constant of its levels; the same word on any other line of that file still fails.
+    if (relative(root, file) === join("src", "channel", "bark.ts")) {
+      const levels = 'const LEVELS = { knock: "critical", quiet: "passive" } as const;';
+      text = text.split("\n").filter((line) => line !== levels).join("\n");
+    }
+    return values.filter(([, pattern]) => pattern.test(text)).map(([name]) => `${relative(root, file)}: ${name}`);
   });
   expect(found).toEqual([]);
 });
