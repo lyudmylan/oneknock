@@ -15,6 +15,7 @@ A knock and a quiet message reach an iPhone through Bark, and oneknock encrypts 
 - The push is a `POST` to `<server>/push` with a JSON body.
 - A push has a limit of its size. oneknock cuts the evidence (the steps first, then the text) to fit, says in the push that it is cut, and never fails a knock because of its size. The limit is a constant of the channel, chosen in the plan and written in the documents, because the documents of Bark give none.
 - The answer of the channel: a status 2xx is "accepted". Each other status, a network error and a write over the time limit are "failed". The tries of the earlier work item apply; the channel adds no try and no timer of its own.
+- The level `critical` is a name of the Bark protocol, and it is also a value of the on-call use case. The test of an earlier work item that searches each file under `src` for the values of the on-call use case skips one line: the line of `src/channel/bark.ts` that holds the constant of the two levels. The word on each other line of that file, and in each other file under `src`, still fails the test. The leader approved this exemption on 2026-12-07.
 - The tests use a test server of `node:http` in the same process. No test calls the server of Bark. The test server decrypts with the key and checks the fields.
 - The README says how a person connects a phone: install the app, set the key of the encryption in the app, give oneknock the two values.
 - `docs/product.md` and `docs/architecture.md` say what a push through Bark holds (the level, the group, the encrypted content, what stays in plain text: the device key and the IV, and the cut), the new settings, and the row of the channel.
@@ -64,7 +65,9 @@ Each check proves one sentence of the goal or of the scope.
     command: `charter-gate quality --contract charter.toml`
 14. The contract checks pass.
     command: `charter-check all charter.toml`
+15. No file under `src` holds a value of the on-call use case, with one exemption: the search skips the one line of `src/channel/bark.ts` that holds the constant of the two levels of Bark.
+    test: `tests/on-call/defaults.test.ts::no file under src holds a value of the on-call use case`
 
 ## Manual checks
 
-15. The leader gets one knock and one quiet message on her iPhone, and the app shows the level and the decrypted text. who: the leader. Not automatic: only a real phone shows the level and the decrypted text, and the documents of Bark leave open the body of an answer, the status of an error, the padding, the form of the field `iv`, the largest size of a push, and whether the level must also stand outside the encrypted part.
+16. The leader gets one knock and one quiet message on her iPhone, and the app shows the level and the decrypted text. who: the leader. Not automatic: only a real phone shows the level and the decrypted text, and the documents of Bark leave open the body of an answer, the status of an error, the padding, the form of the field `iv`, the largest size of a push, and whether the level must also stand outside the encrypted part.

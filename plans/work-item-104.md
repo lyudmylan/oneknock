@@ -1,6 +1,6 @@
 # Plan: a knock and a quiet message through Bark, encrypted (#104)
 
-Intent: `intents/work-item-104.md`, checks 1 to 15.
+Intent: `intents/work-item-104.md`, checks 1 to 16.
 
 ## Choices of the plan
 
@@ -37,12 +37,13 @@ Intent: `intents/work-item-104.md`, checks 1 to 15.
   `tests/on-call/defaults.test.ts`
 - `tests/on-call/defaults.test.ts` also: the Bark level `critical` is a name of the Bark protocol, so the
   search for the on-call value `critical` skips one line of `src/channel/bark.ts`, the constant `LEVELS`;
-  any other line of that file with the word still fails.
+  any other line of that file with the word still fails. Check 15 of the intent asks for it; the leader
+  approved the exemption on 2026-12-07, and a person added the check to the intent.
 - `src/configuration.ts` also: the address of the Bark server holds no query, fragment or credentials.
 
 ## Tests
 
 - `tests/channel/bark.test.ts`: checks 1 to 6, with a test server of `node:http`.
 - `tests/configuration.test.ts`: check 7. `tests/settings.test.ts`: check 8.
-- `tests/on-call/defaults.test.ts`: checks 9 and 12. Check 10 holds already (`tests/core/boundary.test.ts`).
-- Check 11: `node product-test/run.ts`, unchanged. Check 15 is manual.
+- `tests/on-call/defaults.test.ts`: checks 9, 12 and 15. Check 10 holds already (`tests/core/boundary.test.ts`).
+- Check 11: `node product-test/run.ts`, unchanged. Check 16 is manual.

@@ -32,6 +32,7 @@ test("no file under src holds a value of the on-call use case", () => {
     let text = readFileSync(file, "utf8");
     // `critical` is also a level of the Bark protocol. The Bark channel may hold it on one line only, the
     // constant of its levels; the same word on any other line of that file still fails.
+    // intents/work-item-104.md, check 15
     if (relative(root, file) === join("src", "channel", "bark.ts")) {
       const levels = 'const LEVELS = { knock: "critical", quiet: "passive" } as const;';
       text = text.split("\n").filter((line) => line !== levels).join("\n");
