@@ -1,11 +1,27 @@
 // The interface of a model. A model judges a result that no rule decides. The kinds of model live outside
 // the core; the core calls this interface and holds no term of one kind.
 
-/** What a model reads: the event, named by its identity and start time, and the text of the result. */
+/** One file of the knowledge of the team: its path relative to the folder, and its text as it is. */
+export interface KnowledgeFile {
+  path: string;
+  text: string;
+}
+
+/**
+ * A source of the knowledge of the team. It reads again at each call, so a change reaches the next judgement.
+ * It throws an error when the knowledge cannot be given whole; the core treats that as a failure of the model.
+ */
+export interface KnowledgeSource {
+  read(): Promise<KnowledgeFile[]>;
+}
+
+/** What a model reads: the event, named by its identity and start time, the text of the result, and the knowledge. */
 export interface ModelInput {
   identity: string;
   startTime: string;
   text: string;
+  /** Each file of the knowledge, sorted by path; empty when the configuration holds no knowledge. */
+  knowledge: KnowledgeFile[];
 }
 
 /**
@@ -28,4 +44,6 @@ export interface ModelSetting {
   threshold: number;
   /** A call that takes longer than this number of milliseconds is a failure. */
   timeLimitMs: number;
+  /** The knowledge that goes to the model at each call. Without it the model gets an empty list. */
+  knowledge?: KnowledgeSource | undefined;
 }

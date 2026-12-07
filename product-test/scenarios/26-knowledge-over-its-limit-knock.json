@@ -1,0 +1,37 @@
+{
+  "name": "knowledge over its limit gets a knock with the reason",
+  "configuration": {
+    "model": {
+      "kind": "stored",
+      "options": { "file": "product-test/models/stored.json" },
+      "instruction": "Judge whether a person is needed to act on the result.",
+      "threshold": 0.7,
+      "timeLimitMs": 2000
+    },
+    "knowledge": { "folder": "product-test/knowledge/over-limit", "limitBytes": 20 }
+  },
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-below", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/results",
+      "body": {
+        "identity": "event-below",
+        "startTime": "2026-11-20T08:00:00Z",
+        "inconclusive": false,
+        "text": "The agent has a text."
+      }
+    }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "event-below",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the model gave no judgement: the knowledge was not read: the knowledge is over its limit of 20 bytes",
+      "text": "The agent has a text."
+    }
+  ]
+}

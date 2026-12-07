@@ -139,6 +139,50 @@ test("with no file named the configuration is a copy of the default file", () =>
   expect(defaultConfiguration().timeLimitSeconds).toBe(600);
 });
 
+// intents/work-item-101.md, check 7
+test("the knowledge setting is checked with its folder and its limit", async () => {
+  expect(defaultConfiguration().knowledge).toBeUndefined();
+  expect(defaultFile()).not.toHaveProperty("knowledge");
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-knowledge-config-"));
+  try {
+    await writeFile(join(folder, "secret.md"), "SECRET CONTENT", "utf8");
+    const knowledge = (values: Record<string, unknown> = {}): Record<string, unknown> => ({
+      folder,
+      limitBytes: 1000,
+      ...values,
+    });
+    const configuration = await withFile(JSON.stringify({ knowledge: knowledge() }), (path) => readConfiguration(path));
+    expect(await configuration.knowledge?.read()).toEqual([{ path: "secret.md", text: "SECRET CONTENT" }]);
+    expect((await withFile("{}", (path) => readConfiguration(path))).knowledge).toBeUndefined();
+
+    const wrong: [unknown, string][] = [
+      [knowledge({ limitBytes: 0 }), "knowledge.limitBytes"],
+      [knowledge({ limitBytes: -5 }), "knowledge.limitBytes"],
+      [knowledge({ limitBytes: 1.5 }), "knowledge.limitBytes"],
+      [knowledge({ limitBytes: "1000" }), "knowledge.limitBytes"],
+      [{ folder }, "knowledge.limitBytes"],
+      [knowledge({ folder: "" }), "knowledge.folder"],
+      [knowledge({ folder: 3 }), "knowledge.folder"],
+      [{ limitBytes: 10 }, "knowledge.folder"],
+      [knowledge({ extra: 1 }), "knowledge.extra"],
+      ["a folder", "knowledge"],
+      [[], "knowledge"],
+    ];
+    for (const [value, field] of wrong) {
+      let message = "";
+      try {
+        await withFile(JSON.stringify({ knowledge: value }), (path) => readConfiguration(path));
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message, field).toContain(field);
+      expect(message).not.toContain("SECRET");
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 // intents/work-item-100.md, check 7
 test("the model setting is checked with its threshold and its time limit", async () => {
   expect(defaultConfiguration().model).toBeUndefined();
@@ -159,7 +203,7 @@ test("the model setting is checked with its threshold and its time limit", async
     expect(configuration.model?.instruction).toBe("Judge whether a person is needed.");
     expect(configuration.model?.threshold).toBe(0.6);
     expect(configuration.model?.timeLimitMs).toBe(2000);
-    expect(await configuration.model?.model.judge({ identity: "event-1", startTime: "s", text: "t" })).toMatchObject({
+    expect(await configuration.model?.model.judge({ identity: "event-1", startTime: "s", text: "t", knowledge: [] })).toMatchObject({
       confidence: 0.9,
     });
     expect((await withFile("{}", (path) => readConfiguration(path))).model).toBeUndefined();

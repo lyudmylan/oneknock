@@ -21,7 +21,9 @@ At the limit oneknock calls no model, and it knocks.
 
 Rules decide the clear cases: a severe alert, the time limit, and a result that the agent marks
 as inconclusive. A model judges the other results and returns a number for its confidence. The model
-also reads the knowledge about the services of the team. A threshold turns the number into the action: a number at the threshold or above gives a knock, and a
+also reads the knowledge about the services of the team: Markdown files in a folder that the
+setting `knowledge` of the configuration names, with a limit for their size. Knowledge over the limit
+is a failure of the model, and oneknock knocks. A threshold turns the number into the action: a number at the threshold or above gives a knock, and a
 number below it gives a quiet message. When the model fails, oneknock knocks. The team sets the model,
 its instruction, its threshold and the time limit of one call in one setting, `model`, of the configuration
 file. The rules and the threshold come with defaults, and each team sets its own.

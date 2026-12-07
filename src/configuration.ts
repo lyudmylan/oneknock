@@ -4,10 +4,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import type { ModelSetting } from "./core/model.ts";
+import type { KnowledgeSource, ModelSetting } from "./core/model.ts";
 import type { Action, EventValue, Rule } from "./core/rule.ts";
 import { alertmanagerFormat } from "./format/alertmanager.ts";
 import type { EventFormat } from "./format/event-format.ts";
+import { folderKnowledge } from "./knowledge/folder.ts";
 import { buildModel, MODEL_KINDS } from "./model/index.ts";
 
 /** What the process needs from the file, as data. */
@@ -18,6 +19,8 @@ export interface Configuration {
   formats: Record<string, EventFormat>;
   /** The model with its threshold and its time limit; absent when the file holds none. */
   model?: ModelSetting;
+  /** The source of the knowledge of the team; absent when the file holds none. */
+  knowledge?: KnowledgeSource;
 }
 
 /** The default file of the on-call use case, by a path from the location of this module. */
@@ -139,6 +142,19 @@ function readModel(item: unknown, field: string): ModelSetting {
   return { model, instruction, threshold, timeLimitMs: limit };
 }
 
+function readKnowledge(item: unknown, field: string): KnowledgeSource {
+  if (!isObject(item)) {
+    throw fault(field, "must be an object");
+  }
+  onlyKeys(item, ["folder", "limitBytes"], field);
+  const folder = readText(item["folder"], `${field}.folder`);
+  const limit = item["limitBytes"];
+  if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1) {
+    throw fault(`${field}.limitBytes`, "must be a whole number of bytes that is at least 1");
+  }
+  return folderKnowledge(folder, limit);
+}
+
 /**
  * Checks the parsed file. A field that the file leaves out keeps the value of the base, which is the default
  * file. The default file itself is checked with no base, and then it must hold each field.
@@ -147,7 +163,7 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
   if (!isObject(data)) {
     throw fault("the file", "must hold one JSON object");
   }
-  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model"], "");
+  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model", "knowledge"], "");
   if (base === undefined) {
     for (const field of ["rules", "timeLimitSeconds", "formats"]) {
       if (!Object.hasOwn(data, field)) {
@@ -186,6 +202,9 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
   }
   if (Object.hasOwn(data, "model")) {
     result.model = readModel(data["model"], "model");
+  }
+  if (Object.hasOwn(data, "knowledge")) {
+    result.knowledge = readKnowledge(data["knowledge"], "knowledge");
   }
   return result;
 }
