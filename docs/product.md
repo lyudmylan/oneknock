@@ -33,7 +33,7 @@ the event is judged again at its repeat, at the next check of the time limit, or
 try gives one line to the error output.
 
 The push to a phone goes through the app Bark on an iPhone. The setting `channel` of the configuration selects it
-(`{ "kind": "bark" }`, with the optional `server`, default `https://api.day.app`); the default is the recording
+(`{ "kind": "bark" }`, with the optional `server` (no query, no fragment, no credentials), default `https://api.day.app`); the default is the recording
 channel. The device key of the phone and the key of the encryption are settings of the process,
 `ONEKNOCK_BARK_DEVICE_KEY` and `ONEKNOCK_BARK_KEY` (16 bytes), and never stand in the file. A knock is a push of
 the level `critical`, with `call` set to `1`, and a quiet message is a push of the level `passive`; both

@@ -53,7 +53,7 @@ It encrypts the content of each push with a key that only the phone holds, so th
 3. Give oneknock the two values as settings of its process, never in a file or in the repository, as in the
    first block below.
 4. Select the channel in your copy of the configuration file, as in the second block below. The `server` is
-   optional and defaults to the public server `https://api.day.app`; name your own Bark server there if you run one.
+   optional, holds no query, no fragment and no credentials, and defaults to the public server `https://api.day.app`; name your own Bark server there if you run one.
 
 ```sh
 export ONEKNOCK_BARK_DEVICE_KEY=<the device key that the app shows>

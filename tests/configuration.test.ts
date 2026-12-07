@@ -318,6 +318,9 @@ test("the channel kind and the server are checked", async () => {
     ["channel.server", { kind: "bark", server: "" }],
     ["channel.server", { kind: "bark", server: "not an address" }],
     ["channel.server", { kind: "bark", server: "ftp://bark.example.test" }],
+    ["channel.server", { kind: "bark", server: "https://bark.example.test/?a=1" }],
+    ["channel.server", { kind: "bark", server: "https://bark.example.test/#x" }],
+    ["channel.server", { kind: "bark", server: "https://user:pass@bark.example.test" }],
     ["channel.server", { kind: "recording", server: "https://bark.example.test" }],
     ["channel.deviceKey", { kind: "bark", deviceKey: "x" }],
   ];
