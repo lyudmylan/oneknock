@@ -30,7 +30,9 @@ test("no file under src holds a value of the on-call use case", () => {
   expect(files.length).toBeGreaterThan(0);
   const found = files.flatMap((file) => {
     const text = readFileSync(file, "utf8");
-    return values.filter(([, pattern]) => pattern.test(text)).map(([name]) => `${relative(root, file)}: ${name}`);
+    // `critical` is also a level of the Bark protocol, so the Bark channel is the one file that may hold it.
+    const bark = relative(root, file) === join("src", "channel", "bark.ts");
+    return values.filter(([name, pattern]) => !(bark && name === "the value") && pattern.test(text)).map(([name]) => `${relative(root, file)}: ${name}`);
   });
   expect(found).toEqual([]);
 });
@@ -136,4 +138,40 @@ test("the documents name the model setting of the configuration", () => {
   expect(row).toContain("`timeLimitMs`");
   const model = architecture.split("\n").find((line) => line.startsWith("| Model |"));
   expect(model).toContain("`model`");
+});
+
+// intents/work-item-104.md, check 9
+test("the default configuration holds no key of the bark channel", () => {
+  const text = readFileSync(join(root, "on-call", "configuration.json"), "utf8");
+  expect(text).not.toMatch(/device|bark|key/i);
+  const file = JSON.parse(text) as Record<string, unknown>;
+  expect(file["channel"] === undefined || (file["channel"] as { kind: string }).kind === "recording").toBe(true);
+});
+
+// intents/work-item-104.md, check 12
+test("the documents say what a push through bark holds", () => {
+  const product = readFileSync(join(root, "docs", "product.md"), "utf8");
+  const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  for (const text of [product, architecture]) {
+    expect(text).toContain("`critical`");
+    expect(text).toContain("`passive`");
+    expect(text).toContain("AES-128-CBC");
+    expect(text).toContain("`ONEKNOCK_BARK_DEVICE_KEY`");
+    expect(text).toContain("`ONEKNOCK_BARK_KEY`");
+    expect(text).toContain("`oneknock`");
+    expect(text).toMatch(/2500 bytes/);
+    expect(text).toMatch(/in plain text/);
+    expect(text).toMatch(/is cut/);
+  }
+  const channel = architecture.split("\n").find((line) => line.startsWith("| Channel |"));
+  expect(channel).toContain("`BarkChannel`");
+  expect(channel).toContain("`src/channel/bark.ts`");
+  const start = readme.indexOf("## Connect an iPhone");
+  expect(start).toBeGreaterThanOrEqual(0);
+  const next = readme.indexOf("\n## ", start + 1);
+  const section = readme.slice(start, next === -1 ? undefined : next);
+  for (const text of ["Bark", "ONEKNOCK_BARK_DEVICE_KEY", "ONEKNOCK_BARK_KEY", "16", '"kind": "bark"', "critical"]) {
+    expect(section, text).toContain(text);
+  }
 });

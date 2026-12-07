@@ -32,6 +32,21 @@ with a shorter time limit may send the event again. After the last failed try th
 the event is judged again at its repeat, at the next check of the time limit, or at the next result. Each failed
 try gives one line to the error output.
 
+The push to a phone goes through the app Bark on an iPhone. The setting `channel` of the configuration selects it
+(`{ "kind": "bark" }`, with the optional `server`, default `https://api.day.app`); the default is the recording
+channel. The device key of the phone and the key of the encryption are settings of the process,
+`ONEKNOCK_BARK_DEVICE_KEY` and `ONEKNOCK_BARK_KEY` (16 bytes), and never stand in the file. A knock is a push of
+the level `critical`, with `call` set to `1`, and a quiet message is a push of the level `passive`; both
+carry the group `oneknock`. The content is encrypted with AES-128-CBC and the key of the phone, with a new random IV for each push:
+the title, the text of the agent and its steps, the level and the group are inside, and the body that
+the Bark server gets holds in plain text only the device key, the `ciphertext` and the `iv`. So the server sees no
+text of the result and no step. A push has a limit of 2500 bytes of its content before the encryption, because the
+documents of Bark give none and a push of the phone system holds 4096 bytes. When the evidence is over the limit it is cut: the
+steps first, then the text. The title then says `(cut)`, and the body says what is left out. A knock is never
+failed because of its size. A status 2xx is "accepted"; each other status and each network error is "failed", and
+the tries above apply. The level stands inside the encrypted part only, and the form of the IV and the padding
+follow the documents of Bark as far as they go: only a real phone can confirm them.
+
 Rules decide the clear cases: a severe alert, the time limit, and a result that the agent marks
 as inconclusive. A model judges the other results and returns a number for its confidence. The model
 also reads the knowledge about the services of the team: Markdown files in a folder that the

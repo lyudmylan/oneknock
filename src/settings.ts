@@ -49,6 +49,32 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
   };
 }
 
+/** The settings of the Bark channel; they never stand in the configuration file. */
+export interface BarkSettings {
+  deviceKey: string;
+  /** The key of the encryption: text of 16 bytes. */
+  key: string;
+}
+
+/** Reads the settings of the Bark channel. An error names the variable and never holds its value. */
+export function readBarkSettings(env: Record<string, string | undefined>): BarkSettings {
+  const deviceKey = env["ONEKNOCK_BARK_DEVICE_KEY"];
+  if (deviceKey === undefined || deviceKey.trim() === "") {
+    throw new Error("ONEKNOCK_BARK_DEVICE_KEY is not set: it holds the device key of the phone in the app Bark");
+  }
+  if (/\s/.test(deviceKey)) {
+    throw new Error("ONEKNOCK_BARK_DEVICE_KEY has a space inside");
+  }
+  const key = env["ONEKNOCK_BARK_KEY"];
+  if (key === undefined || key === "") {
+    throw new Error("ONEKNOCK_BARK_KEY is not set: it holds the key of the encryption, 16 bytes, as set in the app Bark");
+  }
+  if (Buffer.byteLength(key, "utf8") !== 16) {
+    throw new Error("ONEKNOCK_BARK_KEY is not 16 bytes long");
+  }
+  return { deviceKey, key };
+}
+
 const MIN_TOKEN_LENGTH = 16;
 
 /** Reads the list of tokens. An error names the variable and never holds a token. */

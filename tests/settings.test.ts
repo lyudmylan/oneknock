@@ -1,7 +1,7 @@
 // The settings of the process.
 import { expect, test } from "vitest";
 
-import { readSettings } from "../src/settings.ts";
+import { readBarkSettings, readSettings } from "../src/settings.ts";
 
 // A token for the tests only: it is 16 characters long and belongs to no process.
 const TOKEN = "test-token-000001";
@@ -88,5 +88,37 @@ test("the limit of the stop wait has a default and refuses a wrong value", () =>
   expect(read("1500")).toBe(1500);
   for (const text of ["1.5", "-5", "abc", " ", "1e3", "99999999999999999999"]) {
     expect(() => read(text)).toThrow("ONEKNOCK_STOP_WAIT_MS");
+  }
+});
+
+// intents/work-item-104.md, check 8
+test("the settings of the bark channel are checked", () => {
+  const good = { ONEKNOCK_BARK_DEVICE_KEY: "test-device-key", ONEKNOCK_BARK_KEY: "0123456789abcdef" };
+  expect(readBarkSettings(good)).toEqual({ deviceKey: "test-device-key", key: "0123456789abcdef" });
+  // The settings of the process do not hold them: the recording channel needs none.
+  expect(readSettings({ ...base, ...good })).not.toHaveProperty("key");
+  const wrong: [string, Record<string, string | undefined>][] = [
+    ["ONEKNOCK_BARK_DEVICE_KEY", { ...good, ONEKNOCK_BARK_DEVICE_KEY: undefined }],
+    ["ONEKNOCK_BARK_DEVICE_KEY", { ...good, ONEKNOCK_BARK_DEVICE_KEY: " " }],
+    ["ONEKNOCK_BARK_DEVICE_KEY", { ...good, ONEKNOCK_BARK_DEVICE_KEY: "has space" }],
+    ["ONEKNOCK_BARK_KEY", { ...good, ONEKNOCK_BARK_KEY: undefined }],
+    ["ONEKNOCK_BARK_KEY", { ...good, ONEKNOCK_BARK_KEY: "" }],
+    ["ONEKNOCK_BARK_KEY", { ...good, ONEKNOCK_BARK_KEY: "SHORTKEY-VALUE" }],
+    ["ONEKNOCK_BARK_KEY", { ...good, ONEKNOCK_BARK_KEY: "0123456789abcdefg" }],
+    ["ONEKNOCK_BARK_KEY", { ...good, ONEKNOCK_BARK_KEY: "ééééééééé" }],
+  ];
+  for (const [name, env] of wrong) {
+    let message = "";
+    try {
+      readBarkSettings(env);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message, name).toContain(name);
+    for (const value of Object.values(env)) {
+      if (value !== undefined && value.length > 3) {
+        expect(message).not.toContain(value);
+      }
+    }
   }
 });
