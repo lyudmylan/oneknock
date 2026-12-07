@@ -68,6 +68,32 @@ A knock is a push of the level `critical` that repeats its sound for 30 seconds,
 the level `passive` that lights no screen. A push over 2500 bytes of content is cut, and it says so. A missing
 or wrong value of the two settings ends oneknock at its start with an error that names the variable.
 
+## Connect an Android phone
+
+oneknock sends a knock and a quiet message to an Android phone through the app [ntfy](https://ntfy.sh).
+ntfy does not encrypt the content, so the server and the network see each push. A push therefore holds a short
+text with no evidence: the event, the level and the reason of the judgement, and never the text of a result or a step.
+
+1. Install the app ntfy on the phone and subscribe to a topic.
+2. On the public server `https://ntfy.sh` the name of a topic works as a password: whoever knows it can read
+   the pushes and send to it. Make it long and random.
+3. Give oneknock the topic as a setting of its process, and the access token when your server needs one (the
+   public server needs none), never in a file or in the repository, as in the first block below.
+4. Select the channel in your copy of the configuration file, as in the second block below. The `server` is
+   optional, holds no query, no fragment and no credentials, and defaults to the public server `https://ntfy.sh`.
+
+```sh
+export ONEKNOCK_NTFY_TOPIC=<the topic that you subscribed to>
+export ONEKNOCK_NTFY_TOKEN=<the access token, only when the server needs one>
+```
+
+```json
+{ "channel": { "kind": "ntfy", "server": "https://ntfy.sh" } }
+```
+
+A knock is a push of the priority 5, and a quiet message is a push of the priority 2, which makes no sound and no
+vibration. A missing or wrong topic ends oneknock at its start with an error that names the variable.
+
 ## Connect an agent on Claude Code
 
 A team connects its agent on Claude Code with configuration only. Set the token of oneknock in the

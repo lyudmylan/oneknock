@@ -47,6 +47,15 @@ failed because of its size. A status 2xx is "accepted"; each other status and ea
 the tries above apply. The level stands inside the encrypted part only, and the form of the IV and the padding
 follow the documents of Bark as far as they go: only a real phone can confirm them.
 
+The push to an Android phone goes through the app ntfy. The setting `channel` selects it (`{ "kind": "ntfy" }`, with
+the optional `server`, default `https://ntfy.sh`). The topic and the access token are settings of the process,
+`ONEKNOCK_NTFY_TOPIC` and `ONEKNOCK_NTFY_TOKEN` (the token is optional), and never stand in the file. ntfy does not
+encrypt the content, so the server and the network see each push, and a push holds no evidence: it names the event,
+the level and the reason of the judgement, and holds no text of the result and no step; those stay in the record. A
+knock is a push of the priority 5, and a quiet message is a push of the priority 2. On the public server the name of
+a topic works as a password. A status 2xx is "accepted"; each other status and each network error is "failed", and
+the tries above apply. Whether the priority 5 passes the "Do Not Disturb" mode is open: only a real phone shows it.
+
 Rules decide the clear cases: a severe alert, the time limit, and a result that the agent marks
 as inconclusive. A model judges the other results and returns a number for its confidence. The model
 also reads the knowledge about the services of the team: Markdown files in a folder that the

@@ -75,6 +75,32 @@ export function readBarkSettings(env: Record<string, string | undefined>): BarkS
   return { deviceKey, key };
 }
 
+/** The settings of the ntfy channel; they never stand in the configuration file. */
+export interface NtfySettings {
+  topic: string;
+  /** The access token; absent when the server needs none. */
+  token: string | undefined;
+}
+
+/** Reads the settings of the ntfy channel. An error names the variable and never holds its value. */
+export function readNtfySettings(env: Record<string, string | undefined>): NtfySettings {
+  const topic = env["ONEKNOCK_NTFY_TOPIC"];
+  if (topic === undefined || topic === "") {
+    throw new Error("ONEKNOCK_NTFY_TOPIC is not set: it holds the topic of the phone in the app ntfy");
+  }
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(topic)) {
+    throw new Error("ONEKNOCK_NTFY_TOPIC is not a topic: it holds 1 to 64 letters, digits, underscores or hyphens");
+  }
+  const token = env["ONEKNOCK_NTFY_TOKEN"];
+  if (token === undefined || token === "") {
+    return { topic, token: undefined };
+  }
+  if (!/^[\x21-\x7e]+$/.test(token)) {
+    throw new Error("ONEKNOCK_NTFY_TOKEN has a space or a character that a token does not allow");
+  }
+  return { topic, token };
+}
+
 const MIN_TOKEN_LENGTH = 16;
 
 /** Reads the list of tokens. An error names the variable and never holds a token. */

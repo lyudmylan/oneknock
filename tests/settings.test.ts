@@ -1,7 +1,7 @@
 // The settings of the process.
 import { expect, test } from "vitest";
 
-import { readBarkSettings, readSettings } from "../src/settings.ts";
+import { readBarkSettings, readNtfySettings, readSettings } from "../src/settings.ts";
 
 // A token for the tests only: it is 16 characters long and belongs to no process.
 const TOKEN = "test-token-000001";
@@ -111,6 +111,39 @@ test("the settings of the bark channel are checked", () => {
     let message = "";
     try {
       readBarkSettings(env);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message, name).toContain(name);
+    for (const value of Object.values(env)) {
+      if (value !== undefined && value.length > 3) {
+        expect(message).not.toContain(value);
+      }
+    }
+  }
+});
+
+// intents/work-item-105.md, check 8
+test("the settings of the ntfy channel are checked", () => {
+  const good = { ONEKNOCK_NTFY_TOPIC: "test-topic_0123", ONEKNOCK_NTFY_TOKEN: "tk_testtoken0123456789" };
+  expect(readNtfySettings(good)).toEqual({ topic: "test-topic_0123", token: "tk_testtoken0123456789" });
+  expect(readNtfySettings({ ONEKNOCK_NTFY_TOPIC: "test-topic" })).toEqual({ topic: "test-topic", token: undefined });
+  expect(readNtfySettings({ ONEKNOCK_NTFY_TOPIC: "test-topic", ONEKNOCK_NTFY_TOKEN: "" }).token).toBeUndefined();
+  // The settings of the process do not hold them.
+  expect(readSettings({ ...base, ...good })).not.toHaveProperty("topic");
+  const wrong: [string, Record<string, string | undefined>][] = [
+    ["ONEKNOCK_NTFY_TOPIC", { ...good, ONEKNOCK_NTFY_TOPIC: undefined }],
+    ["ONEKNOCK_NTFY_TOPIC", { ...good, ONEKNOCK_NTFY_TOPIC: "" }],
+    ["ONEKNOCK_NTFY_TOPIC", { ...good, ONEKNOCK_NTFY_TOPIC: "has space" }],
+    ["ONEKNOCK_NTFY_TOPIC", { ...good, ONEKNOCK_NTFY_TOPIC: "slash/topic" }],
+    ["ONEKNOCK_NTFY_TOPIC", { ...good, ONEKNOCK_NTFY_TOPIC: "a".repeat(65) }],
+    ["ONEKNOCK_NTFY_TOKEN", { ...good, ONEKNOCK_NTFY_TOKEN: "has space" }],
+    ["ONEKNOCK_NTFY_TOKEN", { ...good, ONEKNOCK_NTFY_TOKEN: "tk_é" }],
+  ];
+  for (const [name, env] of wrong) {
+    let message = "";
+    try {
+      readNtfySettings(env);
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
     }

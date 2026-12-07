@@ -328,3 +328,37 @@ test("the channel kind and the server are checked", async () => {
     expect(await message({ channel }), field).toContain(field);
   }
 });
+
+// intents/work-item-105.md, check 7
+test("the ntfy channel kind and the server are checked", async () => {
+  const read = (data: unknown) => withFile(JSON.stringify(data), (path) => readConfiguration(path));
+  const message = (data: unknown) =>
+    withFile(JSON.stringify(data), (path) => {
+      try {
+        readConfiguration(path);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return "";
+    });
+  expect((await read({ channel: { kind: "ntfy" } })).channel).toEqual({ kind: "ntfy", server: "https://ntfy.sh" });
+  expect((await read({ channel: { kind: "ntfy", server: "https://ntfy.example.test:8443" } })).channel).toEqual({
+    kind: "ntfy",
+    server: "https://ntfy.example.test:8443",
+  });
+  expect(defaultConfiguration().channel).toEqual({ kind: "recording" });
+  const wrong: [string, unknown][] = [
+    ["channel.kind", { kind: "ntfi" }],
+    ["channel.server", { kind: "ntfy", server: "" }],
+    ["channel.server", { kind: "ntfy", server: "not an address" }],
+    ["channel.server", { kind: "ntfy", server: "ftp://ntfy.example.test" }],
+    ["channel.server", { kind: "ntfy", server: "https://ntfy.example.test/?a=1" }],
+    ["channel.server", { kind: "ntfy", server: "https://ntfy.example.test/#x" }],
+    ["channel.server", { kind: "ntfy", server: "https://user:pass@ntfy.example.test" }],
+    ["channel.topic", { kind: "ntfy", topic: "x" }],
+    ["channel.token", { kind: "ntfy", token: "x" }],
+  ];
+  for (const [field, channel] of wrong) {
+    expect(await message({ channel }), field).toContain(field);
+  }
+});
