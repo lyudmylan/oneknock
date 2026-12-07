@@ -16,6 +16,9 @@ const MIGRATIONS_FOLDER = join(import.meta.dirname, "migrations");
 // The key of the advisory lock around the run of the migrations.
 const MIGRATION_LOCK = 6_035_001;
 
+// The wait for a connection: a host that does not answer must not hold the start for good.
+const CONNECT_TIMEOUT_MS = 10_000;
+
 /** A pool of connections to the database. */
 export type Pool = pg.Pool;
 
@@ -23,10 +26,14 @@ export type Pool = pg.Pool;
  * Opens a pool, checks that the database answers, and makes its tables. An error holds no part of the
  * address: not the password, not the host.
  */
-export async function connectPostgres(url: string, folder: string = MIGRATIONS_FOLDER): Promise<Pool> {
+export async function connectPostgres(
+  url: string,
+  folder: string = MIGRATIONS_FOLDER,
+  connectTimeoutMs: number = CONNECT_TIMEOUT_MS,
+): Promise<Pool> {
   let pool: pg.Pool | undefined;
   try {
-    pool = new pg.Pool({ connectionString: url, max: 5 });
+    pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: connectTimeoutMs });
     // An error of an idle connection must not end the process; the next query shows the fault.
     pool.on("error", () => {});
     await migrate(pool, folder);

@@ -1,4 +1,5 @@
 // The store of events on PostgreSQL: what the shared set of tests cannot show.
+import { createServer } from "node:net";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -132,3 +133,20 @@ test("a new database gets the tables of the repository from its first start", as
   // A second start on the same database changes nothing.
   await (await open(url)).pool.query("SELECT 1");
 });
+
+test("a host that accepts and never answers ends the start with an error", async () => {
+  const sockets = new Set<import("node:net").Socket>();
+  const silent = createServer((socket) => {
+    sockets.add(socket);
+  });
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  const { port } = silent.address() as { port: number };
+  try {
+    await expect(
+      connectPostgres(`postgres://oneknock:secret-word@127.0.0.1:${port}/oneknock`, undefined, 500),
+    ).rejects.toThrow(/ONEKNOCK_DATABASE_URL/);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => silent.close(resolve));
+  }
+}, 20_000);
