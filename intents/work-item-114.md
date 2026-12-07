@@ -14,7 +14,7 @@ The setup agent gets a token for each sender of the team, the detector and the a
   migration in `src/store/migrations/` adds its table. A row holds the hash of the token (SHA-256), its team, its sender and the time of the making; never the token.
   The first version has one team, so the row names that team as the other rows do (`FIRST_TEAM`).
 - The check of the token in `src/http/endpoint.ts` accepts a stored token as it accepts a token of the setting of the process. The check keeps its
-  properties: the comparison is on hashes in constant time, with no stop at the first match, and no token is in an error, in a line to `writeError`, or in a row of a rejected call.
+  properties for the tokens of the setting: the comparison is on hashes in constant time, with no stop at the first match. A stored token is found by a lookup of its hash in the store of tokens, only when no token of the setting matched; the lookup is by a SHA-256 hash of a random token, not by the token. For every token, no token is in an error, in a line to `writeError`, or in a row of a rejected call.
   A call to `/mcp` with a token of the setting works as before: the first call to the MCP server needs a token of the setting. A stored token also gives access to the other addresses,
   as a token of the setting does.
 - The choice of the plan, taken from the issue: each valid token of a team, of the setting or stored, can make a new token for that team. The tool makes no new right, so a stored token has the same rights as a token of the setting.
