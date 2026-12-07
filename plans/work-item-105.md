@@ -1,6 +1,6 @@
 # Plan: a knock and a quiet message through ntfy, with a short text and no evidence (#105)
 
-Intent: `intents/work-item-105.md`, checks 1 to 16.
+Intent: `intents/work-item-105.md`, checks 1 to 17.
 
 ## Choices of the plan
 

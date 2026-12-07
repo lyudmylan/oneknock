@@ -181,7 +181,7 @@ test("the documents say what a push through bark holds", () => {
   }
 });
 
-// intents/work-item-105.md, check 9
+// intents/work-item-105.md, check 10
 test("the default configuration holds no setting of the ntfy channel", () => {
   const text = readFileSync(join(root, "on-call", "configuration.json"), "utf8");
   expect(text).not.toMatch(/ntfy|topic|token/i);
@@ -189,7 +189,7 @@ test("the default configuration holds no setting of the ntfy channel", () => {
   expect(file["channel"] === undefined || (file["channel"] as { kind: string }).kind === "recording").toBe(true);
 });
 
-// intents/work-item-105.md, check 12
+// intents/work-item-105.md, check 13
 test("the documents say what a push through ntfy holds", () => {
   const product = readFileSync(join(root, "docs", "product.md"), "utf8");
   const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
