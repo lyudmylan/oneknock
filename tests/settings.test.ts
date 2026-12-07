@@ -1,7 +1,7 @@
 // The settings of the process.
 import { expect, test } from "vitest";
 
-import { readBarkSettings, readJevKey, readNtfySettings, readSettings } from "../src/settings.ts";
+import { readBarkSettings, readClaudeKey, readJevKey, readNtfySettings, readSettings } from "../src/settings.ts";
 
 // A token for the tests only: it is 16 characters long and belongs to no process.
 const TOKEN = "test-token-000001";
@@ -152,6 +152,25 @@ test("the settings of the ntfy channel are checked", () => {
       if (value !== undefined && value.length > 3) {
         expect(message).not.toContain(value);
       }
+    }
+  }
+});
+
+// intents/work-item-107.md, check 12
+test("the key of Claude is required for the kind claude and never shown", () => {
+  const key = "test-key-not-real-0001";
+  expect(readClaudeKey({ ONEKNOCK_CLAUDE_API_KEY: key })).toBe(key);
+  expect(readSettings({ ...base, ONEKNOCK_CLAUDE_API_KEY: key })).not.toHaveProperty("apiKey");
+  for (const value of [undefined, "", "has space-0001", "tab\tkey-0001", "line\nkey-0001", "bell\x07key-0001"]) {
+    let message = "";
+    try {
+      readClaudeKey({ ONEKNOCK_CLAUDE_API_KEY: value });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain("ONEKNOCK_CLAUDE_API_KEY");
+    if (value !== undefined && value.length > 3) {
+      expect(message).not.toContain(value);
     }
   }
 });

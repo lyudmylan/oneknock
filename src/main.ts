@@ -11,7 +11,7 @@ import { readConfiguration, type Configuration } from "./configuration.ts";
 import { MemoryCostSum } from "./cost/memory.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
 import { createEndpoint } from "./http/endpoint.ts";
-import { readBarkSettings, readJevKey, readNtfySettings, readSettings, type Settings } from "./settings.ts";
+import { readBarkSettings, readClaudeKey, readJevKey, readNtfySettings, readSettings, type Settings } from "./settings.ts";
 import { MemoryEventStore } from "./store/memory.ts";
 import { startTimeLimitChecks, waitForChecks } from "./time-limit-checks.ts";
 
@@ -24,6 +24,10 @@ try {
   if (configuration.modelKind === "jev") {
     // The API key is a setting of the process, never of the file; a wrong key ends the process here.
     readJevKey(process.env);
+  }
+  if (configuration.modelKind === "claude") {
+    // The API key is a setting of the process, never of the file; a wrong key ends the process here.
+    readClaudeKey(process.env);
   }
   if (configuration.channel.kind === "bark") {
     // The device key and the key of the encryption are settings of the process, never of the file.

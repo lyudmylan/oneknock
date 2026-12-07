@@ -68,6 +68,34 @@ go to the `url`; the key goes only in the header `Authorization`. The cost of a 
 the answer reports times `inputPricePerMillion`, divided by one million. A missing or wrong key ends oneknock at
 its start with an error that names the variable. A failed call gives a knock, with no retry.
 
+## Select a Claude model
+
+A team selects a Claude model in the setting `model`, and gives the API key as a setting of the process, never in a
+file or in the repository:
+
+```sh
+export ONEKNOCK_CLAUDE_API_KEY=<the API key of your account of the Claude API>
+```
+
+```json
+{
+  "model": {
+    "kind": "claude",
+    "options": { "model": "claude-haiku-5-5", "inputPricePerMillion": 0.1, "outputPricePerMillion": 0.5 },
+    "instruction": "<what the model must decide>",
+    "threshold": 0.5,
+    "timeLimitMs": 10000
+  }
+}
+```
+
+oneknock holds no default model: name one. The prices are in US dollars for one million tokens; the example prices
+are from the documents of the Claude API in the state of 2026-11-03, they depend on the size of the prompt, and you
+read the current prices. In each call the identity and the start time of the event, the text of the result, the
+knowledge, the instruction and the model name go to the Claude API. The model answers with one number from 0 to 1,
+and the cost is counted from the tokens of the answer. A missing or wrong key ends oneknock at its start with an
+error that names the variable. A failed call gives a knock, with no retry.
+
 ## Connect an iPhone
 
 oneknock sends a knock and a quiet message to an iPhone through the app [Bark](https://github.com/Finb/Bark).

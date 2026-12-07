@@ -1,11 +1,12 @@
 // The kinds of model. The configuration names a kind, and this module builds the model.
 
 import type { Model } from "../core/model.ts";
+import { claudeModel } from "./claude.ts";
 import { jevModel } from "./jev.ts";
 import { storedModel } from "./stored.ts";
 
 /** The kinds that exist. */
-export const MODEL_KINDS: readonly string[] = ["stored", "jev"];
+export const MODEL_KINDS: readonly string[] = ["stored", "jev", "claude"];
 
 /** What the setting adds to the options of a kind. */
 export interface ModelContext {
@@ -25,6 +26,16 @@ export function buildModel(kind: string, options: Record<string, unknown>, conte
       model: options["model"] as string,
       url: options["url"] as string,
       inputPricePerMillion: options["inputPricePerMillion"] as number,
+      instruction: context.instruction,
+      timeLimitMs: context.timeLimitMs,
+      apiKey: context.apiKey,
+    });
+  }
+  if (kind === "claude") {
+    return claudeModel({
+      model: options["model"] as string,
+      inputPricePerMillion: options["inputPricePerMillion"] as number,
+      outputPricePerMillion: options["outputPricePerMillion"] as number,
       instruction: context.instruction,
       timeLimitMs: context.timeLimitMs,
       apiKey: context.apiKey,
