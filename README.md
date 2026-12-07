@@ -179,7 +179,7 @@ Code, add the server with one command (the token is in the variable `ONEKNOCK_TO
 claude mcp add --transport http oneknock http://localhost:8080/mcp --header "Authorization: Bearer $ONEKNOCK_TOKEN"
 ```
 
-Replace the address with the address of your oneknock. The server has two tools, each with its own description and
+Replace the address with the address of your oneknock. The server has three tools, each with its own description and
 schema, so the agent needs no other document:
 
 - `send_test_event` sends one urgent test event the way a real event goes, so you see that the channel works. The
@@ -187,7 +187,20 @@ schema, so the agent needs no other document:
 - `read_judgement` gives the stored judgements of one event of your team, in the order of their time. The input is
   the `identity` and the `startTime` of the event. With no database it says that no judgement is stored.
 
-The tool that gives a token comes later. A way to connect through standard input and output, and a login with OAuth,
+- `create_token` makes a new token for one sender of your team, `detector` or `agent`, and gives it one time, in its
+  answer. oneknock stores only the hash of the token, so a later call cannot read it again: copy it at once. The tool
+  needs the database (`ONEKNOCK_DATABASE_URL`); with no database it answers with an error that says so.
+
+### How a team gets its tokens
+
+The first call needs a token of the setting, one of the tokens in `ONEKNOCK_TOKENS`. With it, connect the coding
+agent as above and ask the agent to call `create_token` twice: once for the sender `detector` (the system that
+sends the events) and once for the sender `agent` (the agent that sends the results). Give each sender its own
+token. A stored token is valid in the same way as a token of the setting, for each address, and survives a restart.
+Each valid token of a team can make a new token for that team. The end of a token before its time and a list of
+the tokens are not built; to end a token, remove its row from the database.
+
+A way to connect through standard input and output, and a login with OAuth,
 are not built.
 
 ## Replay the record with the rules of today

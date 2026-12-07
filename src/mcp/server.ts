@@ -1,7 +1,7 @@
 // The MCP server: two tools for a coding agent of a team. It sits outside the core, behind the endpoint, which
 // checks the token before it calls this file. Each call gets its own server and its own stateless transport.
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { fromJsonSchema, McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 
@@ -11,10 +11,14 @@ import type { EventStore } from "../core/event-store.ts";
 import { judgeEvent } from "../core/judge.ts";
 import type { Recording } from "../core/judgement-record.ts";
 import type { Rule } from "../core/rule.ts";
+import { FIRST_TEAM } from "../store/postgres.ts";
 import type { StoredRow } from "../store/judgement-record.ts";
+import { hashToken, SENDERS, type Sender, type TokenStore } from "../store/token-store.ts";
 
 /** The read of the stored judgements of one event: the rows of one team, in the order of their writing. */
 export interface JudgementReader {
+  /** The team whose rows this reader gives. */
+  readonly team: string;
   rowsOfEvent(identity: string, startTime: string): Promise<StoredRow[]>;
 }
 
@@ -27,6 +31,10 @@ export interface McpOptions {
   recording?: Recording;
   /** The read of the record. Without it the tool answers that no judgement is stored. */
   reader?: JudgementReader;
+  /** The team of the token of the call. Without it the first team. */
+  team?: string;
+  /** The store of tokens. Without it the tool that makes a token answers that it needs a database. */
+  tokens?: TokenStore;
   now?: () => Date;
 }
 
@@ -58,6 +66,19 @@ const readSchema = fromJsonSchema<{ identity: string; startTime: string }>({
     startTime: { type: "string", minLength: 1, description: "The start time of the event, as it was sent with the event." },
   },
   required: ["identity", "startTime"],
+  additionalProperties: false,
+});
+
+const tokenSchema = fromJsonSchema<{ sender: Sender }>({
+  type: "object",
+  properties: {
+    sender: {
+      type: "string",
+      enum: [...SENDERS],
+      description: "The sender of the team that gets the token: detector (the system that sends the events) or agent (the agent that sends the results).",
+    },
+  },
+  required: ["sender"],
   additionalProperties: false,
 });
 
@@ -112,6 +133,10 @@ function build(options: McpOptions): McpServer {
       if (options.reader === undefined) {
         return text({ stored: false, message: "no judgement is stored: this oneknock has no database", judgements: [] });
       }
+      // A token of another team reads no row of the team of the reader.
+      if (options.reader.team !== (options.team ?? FIRST_TEAM)) {
+        return text({ stored: true, judgements: [] });
+      }
       const rows = await options.reader.rowsOfEvent(identity, startTime);
       const judgements = [...rows]
         .sort((a, b) => a.at.getTime() - b.at.getTime())
@@ -124,6 +149,30 @@ function build(options: McpOptions): McpServer {
           ...(row.cost === null ? {} : { cost: row.cost }),
         }));
       return text({ stored: true, judgements });
+    },
+  );
+  server.registerTool(
+    "create_token",
+    {
+      title: "Make a token for a sender",
+      description:
+        "Makes a new token for one sender of your team, the detector or the agent, and gives it in this answer one time: " +
+        "oneknock stores its hash only, so a later call cannot read it again. Each valid token of the team can make a token for the team. " +
+        "The tool needs the database of oneknock.",
+      inputSchema: tokenSchema,
+    },
+    async ({ sender }) => {
+      if (options.tokens === undefined) {
+        return { ...text({ error: "create_token needs a database: this oneknock has no database" }), isError: true };
+      }
+      const team = options.team ?? FIRST_TEAM;
+      const token = randomBytes(32).toString("base64url");
+      try {
+        await options.tokens.forTeam(team).add(hashToken(token), sender, (options.now ?? (() => new Date()))());
+      } catch {
+        return { ...text({ error: "the token was not made" }), isError: true };
+      }
+      return text({ token, team, sender });
     },
   );
   return server;

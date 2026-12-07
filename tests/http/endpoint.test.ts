@@ -14,6 +14,7 @@ import { defaultConfiguration } from "../../src/configuration.ts";
 import { MemoryEventStore } from "../../src/store/memory.ts";
 import { MemorySessionStore } from "../../src/store/session.ts";
 import { MemoryRejectionRecord } from "../../src/store/rejection-record.ts";
+import { hashToken, MemoryTokenStore } from "../../src/store/token-store.ts";
 
 const servers: Server[] = [];
 
@@ -813,4 +814,48 @@ test("the other addresses are unchanged by the MCP address", async () => {
   expect(channel.messages).toHaveLength(1);
   // The MCP address checks the token like the other addresses.
   expect((await rawFetch(`${url}/mcp`, { method: "POST", body: "{}" })).status).toBe(401);
+});
+
+// intents/work-item-114.md, check 7
+test("stored tokens and tokens of the setting are both valid and no token leaks", async () => {
+  const stored = "stored-token-0000001";
+  const tokenStore = new MemoryTokenStore();
+  await tokenStore.add(hashToken(stored), "detector", new Date());
+  const lines: string[] = [];
+  const rejections = new MemoryRejectionRecord();
+  const channel = listChannel();
+  const { url } = await startWithStore(channel, { tokenStore, rejections, writeError: (line) => lines.push(line) });
+  const body = JSON.stringify(event());
+  const send = (token: string | undefined, path = "/events", text = body): Promise<Response> =>
+    rawFetch(`${url}${path}`, {
+      method: "POST",
+      headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+      body: text,
+    });
+  // Both kinds work, on /events and on the other addresses.
+  expect((await send(TOKEN)).status).toBe(200);
+  expect((await send(stored, "/events")).status).toBe(200);
+  expect((await send(stored, "/steps", JSON.stringify({ ...STEP }))).status).toBe(200);
+  expect(channel.messages).toHaveLength(1);
+  // An unknown token, a token with a changed end and a missing token get 401, a line and a row.
+  const unknown = "unknown-token-00000001";
+  for (const token of [unknown, `${stored}0`, stored.slice(0, -1), undefined]) {
+    const response = await send(token);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe("Bearer");
+  }
+  expect(lines).toEqual([
+    "POST /events: unknown token",
+    "POST /events: unknown token",
+    "POST /events: unknown token",
+    "POST /events: no token",
+  ]);
+  const rows = await rejections.rejectedCalls();
+  expect(rows.map((row) => row.reason)).toEqual(["unknown token", "unknown token", "unknown token", "no token"]);
+  const text = JSON.stringify([lines, rows]);
+  for (const token of [unknown, stored, TOKEN, TOKEN_2, hashToken(stored)]) {
+    expect(text).not.toContain(token);
+  }
+  const source = await readFile(join(import.meta.dirname, "../../src/http/endpoint.ts"), "utf8");
+  expect(source).toContain("timingSafeEqual");
 });

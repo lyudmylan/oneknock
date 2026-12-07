@@ -20,6 +20,7 @@ import { createEndpoint } from "./http/endpoint.ts";
 import type { JudgementReader } from "./mcp/server.ts";
 import { readBarkSettings, readClaudeKey, readJevKey, readNtfySettings, readSettings, type Settings } from "./settings.ts";
 import type { EventStore } from "./core/event-store.ts";
+import { PostgresTokenStore, type TokenStore } from "./store/token-store.ts";
 import { MemoryEventStore } from "./store/memory.ts";
 import { PostgresEventStore, PostgresSessionStore, type Pool } from "./store/postgres.ts";
 import { MemorySessionStore, type SessionStore } from "./store/session.ts";
@@ -62,6 +63,7 @@ let pool: Pool | undefined;
 let record: JudgementRecord | undefined;
 let reader: JudgementReader | undefined;
 let rejections: RejectionRecord | undefined;
+let tokenStore: TokenStore | undefined;
 let costs: CostSum = new MemoryCostSum();
 if (settings.databaseUrl !== undefined) {
   try {
@@ -76,6 +78,7 @@ if (settings.databaseUrl !== undefined) {
   record = postgresRecord;
   reader = postgresRecord;
   rejections = new PostgresRejectionRecord(pool);
+  tokenStore = new PostgresTokenStore(pool);
   // The sum of the day comes from the rows of the record, so it survives a restart.
   costs = new PostgresCostSum(pool);
 }
@@ -107,6 +110,7 @@ const server = createEndpoint({
   ...(reader === undefined ? {} : { reader }),
   ...(rejections === undefined ? {} : { rejections }),
   tokens: settings.tokens,
+  ...(tokenStore === undefined ? {} : { tokenStore }),
 });
 
 // The time limits are in the store, so a check each second holds no state of its own.

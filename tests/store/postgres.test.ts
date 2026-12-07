@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { connectPostgres, FIRST_TEAM, migrate, PostgresEventStore, type Pool } from "../../src/store/postgres.ts";
+import { hashToken, PostgresTokenStore } from "../../src/store/token-store.ts";
 import { startTestPostgres, type TestPostgres } from "./postgres-server.ts";
 
 const start = "2026-11-20T08:00:00Z";
@@ -138,6 +139,8 @@ test("a new database gets the tables of the repository from its first start", as
     "schema_migrations",
     "sessions",
     "steps",
+    "token_makings",
+    "tokens",
     "unknown_event_calls",
   ]);
   // A second start on the same database changes nothing.
@@ -160,3 +163,21 @@ test("a host that accepts and never answers ends the start with an error", async
     await new Promise((resolve) => silent.close(resolve));
   }
 }, 20_000);
+
+// intents/work-item-114.md, check 8
+test("a stored token is valid after a restart", async () => {
+  const first = await open();
+  const token = "a-token-that-is-long-enough";
+  const at = new Date("2026-11-20T08:00:00Z");
+  await new PostgresTokenStore(first.pool).add(hashToken(token), "detector", at);
+  await first.pool.end();
+  pools.splice(pools.indexOf(first.pool), 1);
+
+  const second = new PostgresTokenStore((await open(first.url)).pool);
+  expect(await second.all()).toEqual([{ hash: hashToken(token), team: FIRST_TEAM, sender: "detector", at }]);
+  expect(await second.makings()).toEqual([{ team: FIRST_TEAM, at, sender: "detector" }]);
+  expect(await second.forTeam("another").makings()).toEqual([]);
+  // The database holds the hash only.
+  const raw = await (await open(first.url)).pool.query("SELECT * FROM tokens");
+  expect(JSON.stringify(raw.rows)).not.toContain(token);
+});

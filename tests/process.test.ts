@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 
 import { readMessages } from "../src/channel/recording.ts";
+import { startTestPostgres } from "./store/postgres-server.ts";
 
 const root = join(import.meta.dirname, "..");
 // A token for the tests only: it belongs to no process but the one of the test.
@@ -541,7 +542,7 @@ test("oneknock serves the MCP tools with a token", async () => {
     expect((await call({}, "tools/list", {})).status).toBe(401);
     const auth = { authorization: `Bearer ${TOKEN}` };
     const list = (await (await call(auth, "tools/list", {})).json()) as { result: { tools: Array<{ name: string }> } };
-    expect(list.result.tools.map((tool) => tool.name).sort()).toEqual(["read_judgement", "send_test_event"]);
+    expect(list.result.tools.map((tool) => tool.name).sort()).toEqual(["create_token", "read_judgement", "send_test_event"]);
     const sent = (await (await call(auth, "tools/call", { name: "send_test_event", arguments: {} })).json()) as {
       result: { content: Array<{ text: string }> };
     };
@@ -561,3 +562,65 @@ test("oneknock serves the MCP tools with a token", async () => {
     await rm(folder, { recursive: true, force: true });
   }
 }, 30000);
+
+// intents/work-item-114.md, check 9
+test("oneknock gives a token through the MCP server", async () => {
+  const database = await startTestPostgres();
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  const recordFile = join(folder, "messages.jsonl");
+  const child = spawn("node", ["src/main.ts"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      ONEKNOCK_RECORD_FILE: recordFile,
+      ONEKNOCK_PORT: "0",
+      ONEKNOCK_TOKENS: TOKEN,
+      ONEKNOCK_DATABASE_URL: await database.newDatabase(),
+    },
+  });
+  try {
+    const address = await new Promise<string>((resolve, reject) => {
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+        const found = /(http:\/\/\S+)\s*$/m.exec(output);
+        if (found?.[1] !== undefined) {
+          resolve(found[1]);
+        }
+      });
+      child.on("error", reject);
+      child.on("exit", () => reject(new Error(`the process ended early: ${output}`)));
+    });
+    const call = (token: string, name: string, args: unknown): Promise<Response> =>
+      fetch(`${address}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+    const made = (await (await call(TOKEN, "create_token", { sender: "detector" })).json()) as {
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    };
+    expect(made.result.isError).toBeUndefined();
+    const { token, team, sender } = JSON.parse(made.result.content[0]!.text) as { token: string; team: string; sender: string };
+    expect([team, sender]).toEqual(["first", "detector"]);
+    // The new token works for an event and for the MCP server.
+    const event = await fetch(`${address}/events`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ state: "open", identity: "event-1", startTime: "2026-11-20T08:00:00Z", urgent: true }),
+    });
+    expect(event.status).toBe(200);
+    expect(await readMessages(recordFile)).toHaveLength(1);
+    const again = await call(token, "create_token", { sender: "agent" });
+    expect(again.status).toBe(200);
+    const bad = await fetch(`${address}/events`, { method: "POST", headers: { authorization: `Bearer ${token}x` }, body: "{}" });
+    expect(bad.status).toBe(401);
+    const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+    child.kill("SIGTERM");
+    expect(await exited).toBe(0);
+  } finally {
+    child.kill("SIGKILL");
+    await database.stop();
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 120000);
