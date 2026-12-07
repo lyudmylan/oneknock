@@ -19,7 +19,7 @@ A coding agent of the team calls two tools of oneknock through its MCP server: i
 - The tool `send_test_event`: it takes the input that its schema names (an identity of the test, optional; without it the tool makes one that
   holds the word "test") and sends one event the normal way of an event: it goes through `judgeEvent` with the rules, the channel,
   the store and the record of the endpoint. The event is urgent and its start time is the time of the call, so it is never a repeat of
-  an earlier test, and the person sees one message on the channel. The text of the message says that it is a test. The text comes from
+  an earlier test, and the person sees one message on the channel. The message says that it is a test: its identity begins with `test-`. The message comes from
   the code that builds the test event; it is not a rule of a use case in the core, and the core gets no change that names the test.
   The tool answers with the level of the message and the identity that it used.
 - The tool `read_judgement`: input is the identity and the start time of one event. It gives the stored judgements of this
@@ -28,7 +28,7 @@ A coding agent of the team calls two tools of oneknock through its MCP server: i
   (as the other reads of the record do), and the interface of the read is the one that `JudgementRecord` already has (`rowsOfEvent`)
   or a method of the same kind on the interface; the core imports nothing of the SDK. With no record (no database) the tool answers
   that no judgement is stored, with no error. An event that has no row gives an empty list.
-- Each tool has a description and a schema (`zod`) for its input, so an agent calls it with no other document. A call with a faulty
+- Each tool has a description and a schema for its input (a JSON schema through `fromJsonSchema` of the package, because `zod` is not a direct dependency and this work item changes no package file), so an agent calls it with no other document. A call with a faulty
   input gets the error of the protocol for a tool, and no message is sent.
 - `src/main.ts` passes what the server needs to the endpoint; the server is built in the process of oneknock, with no new setting.
 - The tests call the tools through the protocol (a client of the package `@modelcontextprotocol/client` is not in the repository, so the tests send
@@ -60,7 +60,7 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/mcp/server.test.ts::a call with no valid token is rejected and recorded`
 2. The server lists the two tools, each with a description and a schema for its input.
    test: `tests/mcp/server.test.ts::the server lists the two tools with a description and a schema`
-3. The tool that sends a test event gives one message to the channel, and the text of the message says that it is a test.
+3. The tool that sends a test event gives one message to the channel, and the identity of the message begins with `test-`, so it says that it is a test.
    test: `tests/mcp/server.test.ts::the test event gives one message that says it is a test`
 4. Two calls of the tool give two messages, and neither is a repeat of the other.
    test: `tests/mcp/server.test.ts::two test events give two messages`

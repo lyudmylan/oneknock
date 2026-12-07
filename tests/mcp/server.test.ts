@@ -125,6 +125,13 @@ test("a call with no valid token is rejected and recorded", async () => {
     ["POST", "/mcp", "unknown token"],
   ]);
   expect(JSON.stringify(rows)).not.toContain("not-a-known-token-1");
+  // The body is not read before the token check: a body over 1 MB with no token gets 401, not 413.
+  const big = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: "x".repeat(1024 * 1024 + 1024),
+  });
+  expect(big.status).toBe(401);
 });
 
 // intents/work-item-113.md, check 2
@@ -186,6 +193,7 @@ test("the judgements of an event are read in order", async () => {
 });
 
 // intents/work-item-113.md, check 6
+// This tests the record that the endpoint is given; there is one team today, and main.ts passes that team's record.
 test("the read gives no row of another team", async () => {
   const mine = new MemoryJudgementRecord("first");
   const other = new MemoryJudgementRecord("other");

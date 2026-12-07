@@ -94,7 +94,7 @@ function build(options: McpOptions): McpServer {
         const message = await judgeEvent(event, options.rules, options.channel, options.store, arrivedAt, options.recording);
         return text({ level: message?.level ?? null, identity: event.identity, startTime: event.startTime });
       } catch {
-        return { ...text({ error: "the channel failed" }), isError: true };
+        return { ...text({ error: "the test event failed" }), isError: true };
       }
     },
   );

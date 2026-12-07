@@ -29,7 +29,7 @@ Intent: `intents/work-item-113.md`, checks 1 to 12.
 - `src/mcp/server.ts` (new), `src/http/endpoint.ts`, `src/main.ts`
 - `tests/mcp/server.test.ts` (new), `tests/mcp/documents.test.ts` (new), `tests/http/endpoint.test.ts`, `tests/process.test.ts`
 - `README.md`, `docs/architecture.md`, `docs/product.md`
-- `plans/work-item-113.md`, `.charter-run/change-request.md`
+- `plans/work-item-113.md`
 
 ## Tests
 
