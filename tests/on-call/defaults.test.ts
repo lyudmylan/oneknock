@@ -214,3 +214,27 @@ test("the documents say what a push through ntfy holds", () => {
     expect(section, text).toContain(text);
   }
 });
+
+// intents/work-item-106.md, check 14
+test("the documents say how a team selects Jev", () => {
+  const product = readFileSync(join(root, "docs", "product.md"), "utf8");
+  const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  for (const text of [product, architecture]) {
+    for (const part of ["`jev`", "`ONEKNOCK_JEV_API_KEY`", "`inputPricePerMillion`", "`jev-latest`", "`noul`", "64,000", "32,000"]) {
+      expect(text, part).toContain(part);
+    }
+    expect(text).toMatch(/leave\s+oneknock/);
+    expect(text).toMatch(/divided\s+by\s+one\s+million/);
+    expect(text).toMatch(/no\s+retry/);
+  }
+  const model = architecture.split("\n").find((line) => line.startsWith("| Model |"));
+  expect(model).toContain("`src/model/jev.ts`");
+  const start = readme.indexOf("## Select Jev as the model");
+  expect(start).toBeGreaterThanOrEqual(0);
+  const next = readme.indexOf("\n## ", start + 1);
+  const section = readme.slice(start, next === -1 ? undefined : next);
+  for (const text of ["ONEKNOCK_JEV_API_KEY", '"kind": "jev"', "inputPricePerMillion", "jev-latest", "Authorization"]) {
+    expect(section, text).toContain(text);
+  }
+});
