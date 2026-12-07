@@ -73,10 +73,17 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/store/wait.test.ts::the wait gets a database that starts after the first try`
 6. After the limit the wait fails with the error of `connectPostgres`, which holds no part of the address.
    test: `tests/store/wait.test.ts::the wait ends after its limit with an error that holds no address`
+   With the limit 0 the wait makes one try only.
+   test: `tests/store/wait.test.ts::the limit 0 gives one try only`
 7. The process with an unreachable database and a small limit ends with the exit code 1.
    test: `tests/process.test.ts::oneknock ends after the wait when the database is not reachable`
 8. The installation works: the check starts the two parts, sends one event with a token, reads 200, shows that the open event survives a stop and a start, and removes everything.
    command: `node deploy/check.ts`
+9. The README has the section "Install with Docker Compose" with the steps, the place of the data and the limits of the installation;
+   `docs/architecture.md` names `Dockerfile`, `compose.yaml`, `.env.example` and `deploy/check.ts`; `docs/product.md` says in "Parts"
+   that a team can install oneknock with one Docker Compose file. The text checks of the contract (`charter-check all charter.toml`) look only
+   for forbidden text, so this test checks the content.
+   test: `tests/deploy/files.test.ts::the README and the documents describe the installation`
 
 The product test of the contract, `node product-test/run.ts`, must still pass. Its scenario `product-test/scenarios/01-urgent-event-knock.json`
 shows that the process still judges and knocks after the change of the start.

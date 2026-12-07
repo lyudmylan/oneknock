@@ -198,7 +198,8 @@ One Docker Compose file holds oneknock and PostgreSQL. It needs Docker with Comp
 
 1. Copy `.env.example` to `.env`.
 2. In `.env`, replace each `change-me` value: the token in `ONEKNOCK_TOKENS` (at least 16 characters) and
-   `POSTGRES_PASSWORD`.
+   `POSTGRES_PASSWORD`. Use only letters and digits in the password: the compose file puts it into the
+   database address without encoding.
 3. Start the two parts: `docker compose up -d`. The first start builds the image. oneknock waits for the
    database for up to `ONEKNOCK_DATABASE_WAIT_MS` (default 30000).
 4. Send an event with the token:
