@@ -183,7 +183,7 @@ Replace the address with the address of your oneknock. The server has two tools,
 schema, so the agent needs no other document:
 
 - `send_test_event` sends one urgent test event the way a real event goes, so you see that the channel works. The
-  message says that it is a test. The input `identity` is optional.
+  identity in the message starts with `test-`, and a channel that prints the identity (as the ntfy channel does) shows it. The input `identity` is optional.
 - `read_judgement` gives the stored judgements of one event of your team, in the order of their time. The input is
   the `identity` and the `startTime` of the event. With no database it says that no judgement is stored.
 

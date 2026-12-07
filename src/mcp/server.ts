@@ -83,7 +83,7 @@ function build(options: McpOptions): McpServer {
       title: "Send a test event",
       description:
         "Sends one urgent test event to oneknock, the way a real event goes, so the person sees that the channel works. " +
-        "The message says that it is a test. Each call sends a new event. Answers with the level of the message " +
+        "The identity in the message starts with test-, and a channel that prints the identity shows it. Each call sends a new event. Answers with the level of the message " +
         "(null when no rule asked for one) and the identity that it used.",
       inputSchema: sendSchema,
     },
