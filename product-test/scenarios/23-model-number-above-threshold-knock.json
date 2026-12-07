@@ -1,0 +1,36 @@
+{
+  "name": "a model number above the threshold gets a knock",
+  "configuration": {
+    "model": {
+      "kind": "stored",
+      "options": { "file": "product-test/models/stored.json" },
+      "instruction": "Judge whether a person is needed to act on the result.",
+      "threshold": 0.7,
+      "timeLimitMs": 2000
+    }
+  },
+  "steps": [
+    {
+      "path": "/events",
+      "body": { "state": "open", "identity": "event-above", "startTime": "2026-11-20T08:00:00Z", "urgent": false }
+    },
+    {
+      "path": "/results",
+      "body": {
+        "identity": "event-above",
+        "startTime": "2026-11-20T08:00:00Z",
+        "inconclusive": false,
+        "text": "The disk is still full."
+      }
+    }
+  ],
+  "messages": [
+    {
+      "level": "knock",
+      "identity": "event-above",
+      "startTime": "2026-11-20T08:00:00Z",
+      "rule": "the model confidence 0.9 is at or above the threshold 0.7",
+      "text": "The disk is still full."
+    }
+  ]
+}

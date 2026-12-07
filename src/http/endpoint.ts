@@ -9,6 +9,7 @@ import type { EventStore } from "../core/event-store.ts";
 import { judgeEvent } from "../core/judge.ts";
 import { recordStep, type Step } from "../core/step.ts";
 import { judgeResult, type Result } from "../core/result.ts";
+import type { ModelSetting } from "../core/model.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
 import { ClaudeCodeHooks } from "./claude-code.ts";
@@ -23,6 +24,8 @@ export interface EndpointOptions {
   store: EventStore;
   /** The tokens that oneknock knows. A call with no one of them is rejected with 401. */
   tokens: readonly string[];
+  /** The model that judges a result that no rule decides. Without it such a result gets a knock. */
+  model?: ModelSetting;
   /** Gives the time of the call as a Date. Without it the endpoint reads the clock. */
   now?: () => Date;
   /** The event formats by name: `POST /events/<name>` reads its body with the format of this name. */
@@ -253,7 +256,7 @@ async function handle(
   }
   if (isHook) {
     const writeError = options.writeError ?? ((line: string) => console.error(line));
-    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, writeError });
+    const outcome = await hooks.handle(body, { channel: options.channel, store: options.store, model: options.model, writeError });
     if (outcome === "accepted") {
       // Status 200 with no body: Claude Code reads a JSON object in such an answer as the output of the hook.
       res.writeHead(200, { "content-length": 0 });
@@ -337,7 +340,7 @@ async function handleResult(
     return;
   }
   try {
-    const { state, message } = await judgeResult(checked.result, options.channel, options.store);
+    const { state, message } = await judgeResult(checked.result, options.channel, options.store, options.model);
     if (state === "unknown") {
       const writeError = options.writeError ?? ((line: string) => console.error(line));
       writeError(

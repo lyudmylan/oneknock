@@ -3,6 +3,7 @@
 
 import type { Channel } from "../core/channel.ts";
 import type { EventStore } from "../core/event-store.ts";
+import type { ModelSetting } from "../core/model.ts";
 import { judgeResult } from "../core/result.ts";
 import { recordStep } from "../core/step.ts";
 import { readHook } from "../format/claude-code.ts";
@@ -16,6 +17,7 @@ interface Match {
 export interface ClaudeCodeContext {
   channel: Channel;
   store: EventStore;
+  model?: ModelSetting | undefined;
   writeError: (line: string) => void;
 }
 
@@ -31,7 +33,7 @@ export class ClaudeCodeHooks {
     if ("reason" in hook) {
       return { bad: hook.reason };
     }
-    const { store, channel, writeError } = context;
+    const { store, channel, model, writeError } = context;
     try {
       if (hook.kind === "prompt") {
         this.sessions.delete(hook.sessionId);
@@ -58,7 +60,7 @@ export class ClaudeCodeHooks {
         writeError("/claude-code: the stop holds no text, so no result is sent");
         return "accepted";
       }
-      await judgeResult({ ...match, inconclusive: false, text: hook.text }, channel, store);
+      await judgeResult({ ...match, inconclusive: false, text: hook.text }, channel, store, model);
       return "accepted";
     } catch {
       return "failed";

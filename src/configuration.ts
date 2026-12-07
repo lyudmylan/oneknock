@@ -4,9 +4,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import type { ModelSetting } from "./core/model.ts";
 import type { Action, EventValue, Rule } from "./core/rule.ts";
 import { alertmanagerFormat } from "./format/alertmanager.ts";
 import type { EventFormat } from "./format/event-format.ts";
+import { buildModel, MODEL_KINDS } from "./model/index.ts";
 
 /** What the process needs from the file, as data. */
 export interface Configuration {
@@ -14,6 +16,8 @@ export interface Configuration {
   timeLimitSeconds: number;
   /** The formats by name. */
   formats: Record<string, EventFormat>;
+  /** The model with its threshold and its time limit; absent when the file holds none. */
+  model?: ModelSetting;
 }
 
 /** The default file of the on-call use case, by a path from the location of this module. */
@@ -102,6 +106,39 @@ function readFormat(item: unknown, field: string): EventFormat {
   });
 }
 
+function readModel(item: unknown, field: string): ModelSetting {
+  if (!isObject(item)) {
+    throw fault(field, "must be an object");
+  }
+  onlyKeys(item, ["kind", "options", "instruction", "threshold", "timeLimitMs"], field);
+  const kind = item["kind"];
+  if (typeof kind !== "string" || !MODEL_KINDS.includes(kind)) {
+    throw fault(`${field}.kind`, `must be one of: ${MODEL_KINDS.join(", ")}`);
+  }
+  const options = item["options"];
+  if (!isObject(options)) {
+    throw fault(`${field}.options`, "must be an object");
+  }
+  onlyKeys(options, ["file"], `${field}.options`);
+  readText(options["file"], `${field}.options.file`);
+  const instruction = readText(item["instruction"], `${field}.instruction`);
+  const threshold = item["threshold"];
+  if (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
+    throw fault(`${field}.threshold`, "must be a number from 0 to 1");
+  }
+  const limit = item["timeLimitMs"];
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 600000) {
+    throw fault(`${field}.timeLimitMs`, "must be a whole number from 1 to 600000");
+  }
+  let model;
+  try {
+    model = buildModel(kind, options);
+  } catch (error) {
+    throw fault(`${field}.options.file`, `names a file that the model cannot use (${error instanceof Error ? error.message : "error"})`);
+  }
+  return { model, instruction, threshold, timeLimitMs: limit };
+}
+
 /**
  * Checks the parsed file. A field that the file leaves out keeps the value of the base, which is the default
  * file. The default file itself is checked with no base, and then it must hold each field.
@@ -110,7 +147,7 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
   if (!isObject(data)) {
     throw fault("the file", "must hold one JSON object");
   }
-  onlyKeys(data, ["rules", "timeLimitSeconds", "formats"], "");
+  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model"], "");
   if (base === undefined) {
     for (const field of ["rules", "timeLimitSeconds", "formats"]) {
       if (!Object.hasOwn(data, field)) {
@@ -146,6 +183,9 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
       map[name] = readFormat(item, `formats.${name}`);
     }
     result.formats = map;
+  }
+  if (Object.hasOwn(data, "model")) {
+    result.model = readModel(data["model"], "model");
   }
   return result;
 }

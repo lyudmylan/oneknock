@@ -6,7 +6,7 @@ import type { EventStore } from "./event-store.ts";
 import { matches, type Rule } from "./rule.ts";
 
 /**
- * Judges an event with the given rules. A closed event is stored as closed and gets no message. An open
+ * Judges an event with the given rules. A closed event is kept as closed and gets no message. An open
  * event that the store knows is a repeat, or was closed, and starts nothing. For a new open event the
  * core stores it first, then the first rule that matches decides, and the core sends one message to the
  * channel. When the channel fails, the core forgets the event and passes the failure on, so a repeat is

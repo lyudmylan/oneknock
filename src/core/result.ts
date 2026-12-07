@@ -3,6 +3,7 @@
 
 import type { Channel, Message } from "./channel.ts";
 import type { EventStore, StateBeforeResult } from "./event-store.ts";
+import type { ModelOutput, ModelSetting } from "./model.ts";
 
 /** The rule of a quiet message for a result that comes after the event closed. */
 export const CLOSED_BEFORE_RESULT_RULE = "the event closed before the result";
@@ -10,8 +11,16 @@ export const CLOSED_BEFORE_RESULT_RULE = "the event closed before the result";
 export const KNOCKED_BEFORE_RESULT_RULE = "the event got its knock before the result";
 /** The rule of a knock for a result that the agent marks as inconclusive. */
 export const INCONCLUSIVE_RULE = "the result is marked as inconclusive";
-/** The rule of a knock for a result that no rule decides, until the judgement of the model exists. */
+/** The rule of a knock for a result that no rule decides, when the configuration holds no model. */
 export const NO_MODEL_RULE = "no model judges the result yet";
+/** The rule of a knock at or above the threshold of the model. */
+export const modelKnockRule = (confidence: number, threshold: number): string =>
+  `the model confidence ${confidence} is at or above the threshold ${threshold}`;
+/** The rule of a quiet message below the threshold of the model. */
+export const modelQuietRule = (confidence: number, threshold: number): string =>
+  `the model confidence ${confidence} is below the threshold ${threshold}`;
+/** The rule of a knock when the model gives no judgement. */
+export const modelFailureRule = (reason: string): string => `the model gave no judgement: ${reason}`;
 
 /** A result: its event, whether the agent marks it as inconclusive, and its text. */
 export interface Result {
@@ -27,36 +36,86 @@ export interface ResultJudgement {
   message: Message | undefined;
 }
 
+/** Calls the model under its time limit. An error, a late call and an output with no number are failures. */
+async function callModel(result: Result, setting: ModelSetting): Promise<ModelOutput> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<ModelOutput>((resolve) => {
+    timer = setTimeout(() => resolve({ failure: "the call passed its time limit" }), setting.timeLimitMs);
+  });
+  try {
+    const call = (async (): Promise<ModelOutput> => {
+      try {
+        return await setting.model.judge({
+          identity: result.identity,
+          startTime: result.startTime,
+          text: result.text,
+        });
+      } catch (error) {
+        return { failure: `the call failed: ${error instanceof Error ? error.message : String(error)}` };
+      }
+    })();
+    const output = await Promise.race([call, late]);
+    if ("failure" in output) {
+      return output;
+    }
+    const number: unknown = output.confidence;
+    if (typeof number !== "number" || !Number.isFinite(number) || number < 0 || number > 1) {
+      return { failure: "the output holds no number from 0 to 1" };
+    }
+    return output;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Judges a result. The store marks the event as having its result first, so two calls give one message.
  * An unknown event and a second result start nothing. An event that closed or got its knock gets a quiet
- * message. A waiting event gets a knock. When the channel fails, the core unmarks the result and passes
+ * message. A waiting event gets a knock when the result is marked as inconclusive or the configuration holds no
+ * model. Otherwise the model judges it: a number at the threshold or above gives a knock, a number below gives
+ * a quiet message, and a failure of the model gives a knock. When the channel fails, the core unmarks the result and passes
  * the failure on, so the same result is judged again at its next call.
  */
 export async function judgeResult(
   result: Result,
   channel: Channel,
   store: EventStore,
+  model?: ModelSetting,
 ): Promise<ResultJudgement> {
   const { identity, startTime, text } = result;
   const state = await store.markResult(identity, startTime);
   if (state === "unknown" || state === "has result") {
     return { state, message: undefined };
   }
-  let level: Message["level"];
-  let rule: string;
-  if (state === "closed") {
-    level = "quiet message";
-    rule = CLOSED_BEFORE_RESULT_RULE;
-  } else if (state === "knocked") {
-    level = "quiet message";
-    rule = KNOCKED_BEFORE_RESULT_RULE;
-  } else {
-    level = "knock";
-    rule = result.inconclusive ? INCONCLUSIVE_RULE : NO_MODEL_RULE;
-  }
-  const message: Message = { level, identity, startTime, rule, text };
+  let message: Message;
   try {
+    let level: Message["level"];
+    let rule: string;
+    if (state === "closed") {
+      level = "quiet message";
+      rule = CLOSED_BEFORE_RESULT_RULE;
+    } else if (state === "knocked") {
+      level = "quiet message";
+      rule = KNOCKED_BEFORE_RESULT_RULE;
+    } else {
+      level = "knock";
+      if (result.inconclusive) {
+        rule = INCONCLUSIVE_RULE;
+      } else if (model === undefined) {
+        rule = NO_MODEL_RULE;
+      } else {
+        const output = await callModel(result, model);
+        if ("failure" in output) {
+          rule = modelFailureRule(output.failure);
+        } else if (output.confidence >= model.threshold) {
+          rule = modelKnockRule(output.confidence, model.threshold);
+        } else {
+          level = "quiet message";
+          rule = modelQuietRule(output.confidence, model.threshold);
+        }
+      }
+    }
+    message = { level, identity, startTime, rule, text };
     if (level === "knock") {
       // An event with no step gets no value `steps`, as at the time limit.
       const steps = await store.steps(identity, startTime);
