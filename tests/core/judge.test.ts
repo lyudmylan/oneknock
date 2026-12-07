@@ -19,8 +19,9 @@ function listChannel(): Channel & { messages: Message[] } {
   const messages: Message[] = [];
   return {
     messages,
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       messages.push(message);
+      return "accepted";
     },
   };
 }
@@ -166,9 +167,10 @@ test("an event that arrives closed first starts nothing", async () => {
 test("two calls with the same new event at the same time give one message", async () => {
   const messages: Message[] = [];
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       await new Promise((resolve) => setTimeout(resolve, 20));
       messages.push(message);
+      return "accepted";
     },
   };
   const store = new MemoryEventStore();
@@ -184,12 +186,13 @@ test("an event whose message failed is judged again at its repeat", async () => 
   const messages: Message[] = [];
   let fail = true;
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       if (fail) {
         fail = false;
         throw new Error("the channel failed");
       }
       messages.push(message);
+      return "accepted";
     },
   };
   const store = new MemoryEventStore();

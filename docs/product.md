@@ -21,6 +21,17 @@ At the limit oneknock calls no model, and it knocks. The limit is the setting `c
 configuration, in US dollars; a day is a day in UTC, and with no setting there is no limit. The sum of the day
 lives in memory until the record store exists, so a restart starts it at zero.
 
+A channel answers "accepted" or "failed". When a push fails, oneknock tries it again: the setting `channelTries` of the
+configuration sets the number of tries for one message (default 3; one means no second try), `channelWaitMs` the wait between two tries (default 1000 milliseconds), and
+`channelTimeLimitMs` the time limit of one write (default 10000 milliseconds; a write that passes it counts as failed).
+A message that was accepted is never sent a second time. A write that passes its time limit is dropped, not
+cancelled: a write that has already started can still land after the limit, so a message whose write was
+dropped may appear twice in the record. The answer to the sender of an event waits for the tries, up to
+`channelTries` times (`channelTimeLimitMs` plus `channelWaitMs`), about 32 seconds with the defaults; a sender
+with a shorter time limit may send the event again. After the last failed try the message is not sent, and
+the event is judged again at its repeat, at the next check of the time limit, or at the next result. Each failed
+try gives one line to the error output.
+
 Rules decide the clear cases: a severe alert, the time limit, and a result that the agent marks
 as inconclusive. A model judges the other results and returns a number for its confidence. The model
 also reads the knowledge about the services of the team: Markdown files in a folder that the

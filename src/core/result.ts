@@ -1,7 +1,7 @@
 // The judgement at the result: the agent of the team sends its result for an event, and the result ends
 // the wait for the time limit.
 
-import type { Channel, Message } from "./channel.ts";
+import { sendOrThrow, type Channel, type Message } from "./channel.ts";
 import { dayOf, type CostSum } from "./cost.ts";
 import type { EventStore, StateBeforeResult } from "./event-store.ts";
 import type { KnowledgeFile, ModelOutput, ModelSetting } from "./model.ts";
@@ -156,7 +156,7 @@ export async function judgeResult(
         message.steps = steps;
       }
     }
-    await channel.send(message);
+    await sendOrThrow(channel, message);
   } catch (error) {
     await store.unmarkResult(identity, startTime);
     throw error;

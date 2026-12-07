@@ -23,6 +23,12 @@ export interface Configuration {
   knowledge?: KnowledgeSource;
   /** The limit of the cost of the model calls per day, in US dollars; absent when the file holds none. */
   costLimitPerDay?: number;
+  /** The number of tries for one message; one means no second try. */
+  channelTries: number;
+  /** The wait between two tries of a message, in milliseconds. */
+  channelWaitMs: number;
+  /** The time limit of one write of the channel, in milliseconds. */
+  channelTimeLimitMs: number;
 }
 
 /** The default file of the on-call use case, by a path from the location of this module. */
@@ -35,6 +41,8 @@ export const DEFAULT_CONFIGURATION_FILE = fileURLToPath(new URL("../on-call/conf
 export function defaultConfiguration(): Configuration {
   return checkConfiguration(readJson(DEFAULT_CONFIGURATION_FILE), undefined);
 }
+
+const CHANNEL_FIELDS = ["channelTries", "channelWaitMs", "channelTimeLimitMs"];
 
 const EVENT_VALUES: Record<EventValue, true> = { state: true, identity: true, startTime: true, urgent: true };
 const ACTIONS: Record<Action, true> = { knock: true, "quiet message": true };
@@ -59,6 +67,13 @@ function onlyKeys(object: Record<string, unknown>, allowed: string[], field: str
 function readText(value: unknown, field: string): string {
   if (typeof value !== "string" || value === "") {
     throw fault(field, "must be text that is not empty");
+  }
+  return value;
+}
+
+function readWhole(value: unknown, field: string, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw fault(field, `must be a whole number from ${min} to ${max}`);
   }
   return value;
 }
@@ -165,15 +180,22 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
   if (!isObject(data)) {
     throw fault("the file", "must hold one JSON object");
   }
-  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model", "knowledge", "costLimitPerDay"], "");
+  onlyKeys(data, ["rules", "timeLimitSeconds", "formats", "model", "knowledge", "costLimitPerDay", ...CHANNEL_FIELDS], "");
   if (base === undefined) {
-    for (const field of ["rules", "timeLimitSeconds", "formats"]) {
+    for (const field of ["rules", "timeLimitSeconds", "formats", ...CHANNEL_FIELDS]) {
       if (!Object.hasOwn(data, field)) {
         throw fault(field, "is missing from the default file");
       }
     }
   }
-  const result: Configuration = base ?? { rules: [], timeLimitSeconds: 0, formats: {} };
+  const result: Configuration = base ?? {
+    rules: [],
+    timeLimitSeconds: 0,
+    formats: {},
+    channelTries: 1,
+    channelWaitMs: 0,
+    channelTimeLimitMs: 1,
+  };
   if (Object.hasOwn(data, "rules")) {
     const rules = data["rules"];
     if (!Array.isArray(rules)) {
@@ -214,6 +236,15 @@ export function checkConfiguration(data: unknown, base: Configuration | undefine
       throw fault("costLimitPerDay", "must be a number of US dollars above 0");
     }
     result.costLimitPerDay = limit;
+  }
+  if (Object.hasOwn(data, "channelTries")) {
+    result.channelTries = readWhole(data["channelTries"], "channelTries", 1, 100);
+  }
+  if (Object.hasOwn(data, "channelWaitMs")) {
+    result.channelWaitMs = readWhole(data["channelWaitMs"], "channelWaitMs", 0, 3600000);
+  }
+  if (Object.hasOwn(data, "channelTimeLimitMs")) {
+    result.channelTimeLimitMs = readWhole(data["channelTimeLimitMs"], "channelTimeLimitMs", 1, 3600000);
   }
   return result;
 }

@@ -18,7 +18,20 @@ export interface Message {
   steps?: StepRecord[];
 }
 
-/** A channel takes a message from the core and delivers it. */
+/** The answer of a channel: it took the message, or it did not. */
+export type ChannelAnswer = "accepted" | "failed";
+
+/**
+ * A channel takes a message from the core and delivers it. It answers "accepted" or "failed". The core
+ * counts a write that throws as "failed", so a channel need not catch its own errors.
+ */
 export interface Channel {
-  send(message: Message): Promise<void>;
+  send(message: Message): Promise<ChannelAnswer>;
+}
+
+/** Sends a message and throws when the answer is "failed", so the core has one path for a failure. */
+export async function sendOrThrow(channel: Channel, message: Message): Promise<void> {
+  if ((await channel.send(message)) === "failed") {
+    throw new Error("the channel answered failed");
+  }
 }

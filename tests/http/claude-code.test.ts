@@ -38,11 +38,12 @@ async function start(model?: ModelSetting): Promise<Setup> {
   const failSends = { on: false };
   const errors: string[] = [];
   const channel: Channel = {
-    async send(message) {
+    async send(message): Promise<"accepted"> {
       if (failSends.on) {
         throw new Error("send failed");
       }
       messages.push(message);
+      return "accepted";
     },
   };
   const store = new MemoryEventStore();

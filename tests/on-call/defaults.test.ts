@@ -75,6 +75,26 @@ test("the documents name the default file of the on-call use case", () => {
   expect(readFileSync(join(root, "docs", "product.md"), "utf8")).toContain(file);
 });
 
+// intents/work-item-103.md, check 13
+test("the documents say how many times oneknock tries and what happens after the last try", () => {
+  const product = readFileSync(join(root, "docs", "product.md"), "utf8");
+  const architecture = readFileSync(join(root, "docs", "architecture.md"), "utf8");
+  const lines = architecture.split("\n");
+  for (const text of [product, architecture]) {
+    expect(text).toContain("`channelTries`");
+    expect(text).toContain("`channelWaitMs`");
+    expect(text).toContain("`channelTimeLimitMs`");
+    expect(text).toMatch(/default 3/);
+    expect(text).toMatch(/after the last failed try/i);
+    expect(text).toMatch(/never sent a second time/);
+  }
+  const start = lines.find((line) => line.startsWith("| Start of the process |"));
+  expect(start).toContain("`channelTries`");
+  expect(start).toContain("is closed");
+  expect(start).not.toContain("a known gap");
+  expect(lines.find((line) => line.startsWith("| Channel |"))).toContain("`RetryChannel`");
+});
+
 // intents/work-item-102.md, check 11
 test("the documents name the cost limit setting and say that the sum lives in memory", () => {
   const product = readFileSync(join(root, "docs", "product.md"), "utf8");
