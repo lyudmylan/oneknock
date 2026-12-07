@@ -157,9 +157,9 @@ export async function judgeResult(
     return { state, message: undefined };
   }
   let message: Message | undefined;
+  let level: Message["level"] | undefined;
+  let rule: string | undefined;
   try {
-    let level: Message["level"];
-    let rule: string;
     if (state === "closed") {
       level = "quiet message";
       rule = CLOSED_BEFORE_RESULT_RULE;
@@ -208,9 +208,10 @@ export async function judgeResult(
     await sendOrThrow(channel, asked);
   } catch (error) {
     await store.unmarkResult(identity, startTime);
-    if (message !== undefined) {
-      // The row stays: it holds the action that was asked.
-      await write(message.rule, message.level);
+    if (level !== undefined && rule !== undefined) {
+      // The row stays: it holds the action that was asked, and the cost of a call already paid.
+      // A failure of this write must not hide the failure that came first.
+      await write(rule, level).catch(() => undefined);
     }
     throw error;
   }

@@ -64,9 +64,13 @@ Each check proves one sentence of the goal or of the scope.
 13. The core imports nothing outside the core, and the quality checks pass.
     command: `pnpm typecheck && pnpm test`
     test: `tests/core/boundary.test.ts::the core imports no file outside the core`
-14. The documents say what the record holds and what can stand in it; the text checks of the contract pass.
+14. A failed channel does not remove the row; the row holds the action that was asked.
+    test: `tests/core/judgement-record.test.ts::a failed channel keeps the row with the action that was asked`
+15. The model is named in a row by its kind and its setting, never by a key or a password: a row built from a setting that holds a key or a password holds neither.
+    test: `tests/core/judgement-record.test.ts::a row built from a setting that holds a key or a password holds neither`
+16. The text checks of the contract pass.
     command: `charter-check all charter.toml`
 
 ## Manual checks
 
-None.
+1. The documents say what the record holds and what can stand in it: `docs/product.md` and `docs/architecture.md` (the rows "Record store" and "Model") name the rows of the record, the text of log lines and customer data. The reviewer of the change reads both files; `charter-check` does not test this content.

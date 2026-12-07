@@ -83,7 +83,8 @@ export async function judgeEvent(
   } catch (error) {
     await store.forget(event.identity, event.startTime);
     // The row stays: it holds the action that was asked.
-    await write(rule.name, rule.action);
+    // A failure of this write must not hide the failure that came first.
+    await write(rule.name, rule.action).catch(() => undefined);
     throw error;
   }
   await write(rule.name, rule.action);

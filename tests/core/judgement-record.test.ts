@@ -250,6 +250,20 @@ test("a failed channel keeps the row with the action that was asked", async () =
   expect(await record.rows()).toMatchObject([{ rule: urgentGetsKnock.name, action: "knock" }]);
 });
 
+test("a failure of the steps after a paid call keeps the row with the cost", async () => {
+  const record = new MemoryJudgementRecord();
+  const store = new MemoryEventStore();
+  await store.open("event-3", START, T);
+  store.steps = async (): Promise<never> => {
+    throw new Error("the steps failed");
+  };
+  const model = setting({ confidence: 0.9, output: "o", cost: 0.25 });
+  await expect(
+    judgeResult(result({ identity: "event-3" }), listChannel(), store, model, undefined, { ...recordingOf(record), now: T }),
+  ).rejects.toThrow("the steps failed");
+  expect(await record.rows()).toMatchObject([{ moment: "result", cost: 0.25, action: "knock" }]);
+});
+
 test("with no record the judgements give the same messages as before", async () => {
   const run = async (withRecord: boolean): Promise<Message[]> => {
     const channel = listChannel();
