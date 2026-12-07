@@ -6,6 +6,7 @@ Intent: `intents/work-item-102.md`, checks 1 to 13.
 
 1. `src/core/cost.ts`: `dayOf(time)` (the UTC date) and the interface `CostSum` (`total(day)`, `add(day, cost)`). The core holds no clock.
 2. `src/cost/memory.ts`: `MemoryCostSum`, a map from a day to a sum, outside the core.
+3a. `src/core/cost.ts`, `docs/architecture.md`: the interface comment and the row Model say that parallel results can overspend and that a failed `add` leaves `judgeResult` as an error.
 3. `src/core/model.ts`: a failure may hold an optional `cost`; `ModelSetting` gets the optional `costLimitPerDay`.
 4. `src/core/result.ts`: `costLimitRule`; `judgeResult` gets an optional `costs` (the sum and the time of the judgement). For a result that no rule decides, with a model, it reads the sum first; at the limit or above it gives a knock with the reason and calls nothing. Otherwise it calls the model and adds the cost of the call, also of a failure that reports one. `callModel` keeps the cost of an output with a wrong number.
 5. `src/model/stored.ts`: an entry with no usable number reports its cost.

@@ -559,6 +559,66 @@ test("the cost limit does not change an inconclusive result", async () => {
   expect(recorder.calls).toBe(0);
 });
 
+const KNOWLEDGE_FILE = { path: "a.md", text: "a" };
+
+test("the cost limit does not change a result that a rule decides", async () => {
+  // A rule that decided the event (here a knock) leaves a result with no model call and no cost knock.
+  const recorder = recordingModel([{ confidence: 0.9, output: "o", cost: 5 }]);
+  const sum = new MemoryCostSum();
+  await sum.add("2026-11-20", 100);
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event({ urgent: true }), [urgentGetsKnock], channel, store, T);
+  await judgeResult(result(), channel, store, recorder.setting(1), { sum, now: DAY });
+  expect(recorder.calls).toBe(0);
+  expect(channel.messages.map((message) => message.rule)).toEqual([
+    "an urgent event gets a knock",
+    "the event got its knock before the result",
+  ]);
+  expect(channel.messages.some((message) => message.rule === costLimitRule(100, 1))).toBe(false);
+});
+
+test("the cost limit gives no new knock for a closed event or an event that got its knock", async () => {
+  const recorder = recordingModel([{ confidence: 0.9, output: "o", cost: 5 }]);
+  const sum = new MemoryCostSum();
+  await sum.add("2026-11-20", 100);
+  const closed = listChannel();
+  const closedStore = new MemoryEventStore();
+  await judgeEvent(event({ state: "closed" }), [urgentGetsKnock], closed, closedStore, T);
+  const closedJudgement = await judgeResult(result(), closed, closedStore, recorder.setting(1), { sum, now: DAY });
+  expect(closedJudgement.message?.level).toBe("quiet message");
+  expect(closedJudgement.message?.rule).toBe("the event closed before the result");
+  const knocked = listChannel();
+  const knockedStore = new MemoryEventStore();
+  await judgeEvent(event({ urgent: true }), [urgentGetsKnock], knocked, knockedStore, T);
+  const knockedJudgement = await judgeResult(result(), knocked, knockedStore, recorder.setting(1), { sum, now: DAY });
+  expect(knockedJudgement.message?.level).toBe("quiet message");
+  expect(knocked.messages.filter((message) => message.level === "knock")).toHaveLength(1);
+  expect(recorder.calls).toBe(0);
+  expect(await sum.total("2026-11-20")).toBe(100);
+});
+
+test("at the cost limit the knowledge is not read", async () => {
+  let reads = 0;
+  const recorder = recordingModel([{ confidence: 0.2, output: "o", cost: 5 }]);
+  const base = recorder.setting(1);
+  const setting: ModelSetting = {
+    ...base,
+    knowledge: {
+      read: async () => {
+        reads += 1;
+        return [KNOWLEDGE_FILE];
+      },
+    },
+  };
+  const sum = new MemoryCostSum();
+  await sum.add("2026-11-20", 1);
+  const messages = await judgeMany(setting, 1, sum);
+  expect(messages[0]?.rule).toBe(costLimitRule(1, 1));
+  expect(reads).toBe(0);
+  expect(recorder.calls).toBe(0);
+});
+
 test("a new day starts a new sum, so the model is called again", async () => {
   const recorder = recordingModel([{ confidence: 0.2, output: "o", cost: 2 }]);
   const sum = new MemoryCostSum();

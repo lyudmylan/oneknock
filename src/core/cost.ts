@@ -10,6 +10,6 @@ export function dayOf(time: Date): string {
 export interface CostSum {
   /** The sum of the costs added for the day. */
   total(day: string): Promise<number>;
-  /** Adds the cost to the sum of the day. */
+  /** Adds the cost to the sum of the day. A failure reaches the caller; the core does not catch it. */
   add(day: string, cost: number): Promise<void>;
 }

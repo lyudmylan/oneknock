@@ -43,13 +43,19 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/core/result.test.ts::with no cost limit the model is called whatever the sum`
 5. The day is a day in UTC: the sum of one day does not count in the next day.
    test: `tests/core/cost.test.ts::a new day in UTC starts the sum at zero`
-6. A result that a rule decides or that is inconclusive is not changed by the limit.
+6. An inconclusive result is not changed by the limit.
    test: `tests/core/result.test.ts::the cost limit does not change an inconclusive result`
+   A result that a rule decides is not changed by the limit: with a limit set and the sum at the limit, the rule decides it and no cost knock is given.
+   test: `tests/core/result.test.ts::the cost limit does not change a result that a rule decides`
+   A result of an event that closed or got its knock calls no model at the limit and gives no new knock.
+   test: `tests/core/result.test.ts::the cost limit gives no new knock for a closed event or an event that got its knock`
+   At the limit the knowledge is not read: with a model setting that holds `knowledge` and a reader that records its calls, the reader gets zero calls.
+   test: `tests/core/result.test.ts::at the cost limit the knowledge is not read`
 7. The configuration holds the setting `costLimitPerDay`; a value that is no number above 0 ends with an error that names the field; the default file holds no such setting.
    test: `tests/configuration.test.ts::the cost limit setting is checked`
 8. The kind `stored` reports the cost of an entry that has no number.
    test: `tests/model/stored.test.ts::an entry with no number still reports its cost`
-9. The core holds no clock and reads no file: the existing boundary tests still pass.
+9. The core imports no file outside the core, so it reads no file; the caller gives the time, which the tests of checks 1 and 5 pass in.
    test: `tests/core/boundary.test.ts::the core imports no file outside the core`
 10. The product test shows scenario 27: results before the limit get the judgement of the model, and the result at the limit gets the knock with the reason; the other scenarios keep their answers.
     command: `node product-test/run.ts`
