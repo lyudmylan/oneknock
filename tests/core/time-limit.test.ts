@@ -22,8 +22,9 @@ function listChannel(): Channel & { messages: Message[] } {
   const messages: Message[] = [];
   return {
     messages,
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       messages.push(message);
+      return "accepted";
     },
   };
 }
@@ -114,9 +115,10 @@ test("an event with a quiet message gets a knock at the time limit", async () =>
 test("two checks at the same time give one knock", async () => {
   const messages: Message[] = [];
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       await new Promise((resolve) => setTimeout(resolve, 20));
       messages.push(message);
+      return "accepted";
     },
   };
   const store = new MemoryEventStore();
@@ -133,12 +135,13 @@ test("a knock that failed is sent at the next check", async () => {
   const messages: Message[] = [];
   let fail = true;
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       if (fail) {
         fail = false;
         throw new Error("the channel failed");
       }
       messages.push(message);
+      return "accepted";
     },
   };
   const store = new MemoryEventStore();
@@ -153,15 +156,39 @@ test("a knock that failed is sent at the next check", async () => {
   expect(messages).toHaveLength(1);
 });
 
+// intents/work-item-103.md, check 7
+test("a knock that failed after its last try is sent by the next check", async () => {
+  const messages: Message[] = [];
+  let answer: "accepted" | "failed" = "failed";
+  const channel: Channel = {
+    async send(message: Message): Promise<"accepted" | "failed"> {
+      if (answer === "accepted") {
+        messages.push(message);
+      }
+      return answer;
+    },
+  };
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  const first = await judgeTimeLimit(at(600), LIMIT, channel, store);
+  expect(first.sent).toEqual([]);
+  expect(first.failed).toHaveLength(1);
+  answer = "accepted";
+  const second = await judgeTimeLimit(at(601), LIMIT, channel, store);
+  expect(second.sent).toHaveLength(1);
+  expect(messages).toHaveLength(1);
+});
+
 // intents/time-limit-knock.md, check 9
 test("a failed knock does not stop the knock of another event", async () => {
   const messages: Message[] = [];
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       if (message.identity === "event-1") {
         throw new Error("the channel failed");
       }
       messages.push(message);
+      return "accepted";
     },
   };
   const store = new MemoryEventStore();

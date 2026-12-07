@@ -25,8 +25,9 @@ function listChannel(): Channel & { messages: Message[] } {
   const messages: Message[] = [];
   return {
     messages,
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       messages.push(message);
+      return "accepted";
     },
   };
 }
@@ -178,9 +179,10 @@ test("a second result for one event starts nothing", async () => {
 test("two results at the same time give one message", async () => {
   const messages: Message[] = [];
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       await new Promise((resolve) => setTimeout(resolve, 50));
       messages.push(message);
+      return "accepted";
     },
   };
   const store = new MemoryEventStore();
@@ -198,12 +200,13 @@ test("a result whose message failed is judged again", async () => {
   const messages: Message[] = [];
   let calls = 0;
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       calls += 1;
       if (calls === 1) {
         throw new Error("the channel failed");
       }
       messages.push(message);
+      return "accepted";
     },
   };
   const store = new MemoryEventStore();
@@ -216,6 +219,27 @@ test("a result whose message failed is judged again", async () => {
   expect(second.state).toBe("waiting");
   expect(messages).toHaveLength(1);
   expect(messages[0]?.level).toBe("knock");
+});
+
+// intents/work-item-103.md, check 7
+test("a result whose message failed is judged again at the next call", async () => {
+  const messages: Message[] = [];
+  let answer: "accepted" | "failed" = "failed";
+  const channel: Channel = {
+    async send(message: Message): Promise<"accepted" | "failed"> {
+      if (answer === "accepted") {
+        messages.push(message);
+      }
+      return answer;
+    },
+  };
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await expect(judgeResult(result(), channel, store)).rejects.toThrow("failed");
+  answer = "accepted";
+  const second = await judgeResult(result(), channel, store);
+  expect(second.state).toBe("waiting");
+  expect(messages).toHaveLength(1);
 });
 
 // intents/work-item-67.md, checks 1 to 4
@@ -439,7 +463,7 @@ test("a result that a rule decides does not call the model", async () => {
 
 test("a model call whose message failed is judged again", async () => {
   const channel: Channel = {
-    async send(): Promise<void> {
+    async send(): Promise<"accepted"> {
       throw new Error("send failed");
     },
   };

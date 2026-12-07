@@ -3,6 +3,9 @@
     { "name": "an urgent event gets a knock", "when": { "value": "urgent", "equals": true }, "action": "knock" }
   ],
   "timeLimitSeconds": 600,
+  "channelTries": 3,
+  "channelWaitMs": 1000,
+  "channelTimeLimitMs": 10000,
   "formats": {
     "alertmanager": { "kind": "alertmanager", "options": { "urgentLabel": "severity", "urgentValue": "critical" } }
   }

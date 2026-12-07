@@ -1,0 +1,12 @@
+{
+  "name": "with more than one try an accepted message is sent once",
+  "configuration": { "channelTries": 3, "channelWaitMs": 10, "channelTimeLimitMs": 2000 },
+  "events": [
+    { "state": "open", "identity": "event-first", "startTime": "2026-11-20T08:00:00Z", "urgent": true },
+    { "state": "open", "identity": "event-second", "startTime": "2026-11-20T08:00:00Z", "urgent": true }
+  ],
+  "messages": [
+    { "level": "knock", "identity": "event-first", "startTime": "2026-11-20T08:00:00Z", "rule": "an urgent event gets a knock" },
+    { "level": "knock", "identity": "event-second", "startTime": "2026-11-20T08:00:00Z", "rule": "an urgent event gets a knock" }
+  ]
+}

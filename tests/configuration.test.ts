@@ -255,3 +255,38 @@ test("the model setting is checked with its threshold and its time limit", async
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+// intents/work-item-103.md, check 8
+test("the settings of the tries are checked", async () => {
+  const defaults = defaultConfiguration();
+  expect(defaults.channelTries).toBe(3);
+  expect(defaults.channelWaitMs).toBe(1000);
+  expect(defaults.channelTimeLimitMs).toBe(10000);
+  const own = await withFile(
+    JSON.stringify({ channelTries: 1, channelWaitMs: 0, channelTimeLimitMs: 50 }),
+    (path) => readConfiguration(path),
+  );
+  expect([own.channelTries, own.channelWaitMs, own.channelTimeLimitMs]).toEqual([1, 0, 50]);
+  const left = await withFile("{}", (path) => readConfiguration(path));
+  expect(left.channelTries).toBe(3);
+  const wrong: [string, unknown][] = [
+    ["channelTries", 0],
+    ["channelTries", 1.5],
+    ["channelTries", "3"],
+    ["channelWaitMs", -1],
+    ["channelWaitMs", "1"],
+    ["channelTimeLimitMs", 0],
+    ["channelTimeLimitMs", null],
+  ];
+  for (const [field, value] of wrong) {
+    const message = await withFile(JSON.stringify({ [field]: value }), (path) => {
+      try {
+        readConfiguration(path);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return "";
+    });
+    expect(message, field).toContain(field);
+  }
+});

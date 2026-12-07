@@ -1,6 +1,6 @@
 // The judgement at the time limit: an open event with no knock gets one knock.
 
-import type { Channel, Message } from "./channel.ts";
+import { sendOrThrow, type Channel, type Message } from "./channel.ts";
 import type { EventStore } from "./event-store.ts";
 
 /** The rule of a knock at the time limit. */
@@ -39,7 +39,7 @@ export async function judgeTimeLimit(
       if (steps.length > 0) {
         message.steps = steps;
       }
-      await channel.send(message);
+      await sendOrThrow(channel, message);
       result.sent.push(message);
     } catch {
       await store.unmarkKnocked(identity, startTime);

@@ -37,8 +37,9 @@ async function judgeOnce(
   const inputs: ModelInput[] = [];
   const messages: Message[] = [];
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       messages.push(message);
+      return "accepted";
     },
   };
   const setting: ModelSetting = {

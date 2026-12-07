@@ -37,8 +37,9 @@ function listChannel(): Channel & { messages: Message[] } {
   const messages: Message[] = [];
   return {
     messages,
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       messages.push(message);
+      return "accepted";
     },
   };
 }
@@ -169,12 +170,13 @@ test("a failed knock in a call does not stop the other events", async () => {
   const messages: Message[] = [];
   let calls = 0;
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       calls += 1;
       if (calls === 1) {
         throw new Error("down");
       }
       messages.push(message);
+      return "accepted";
     },
   };
   const { url } = await startWithFormats(channel);
@@ -238,7 +240,7 @@ test("with no writeError the line goes to the error output", async () => {
 
 test("a failed knock does not hide a faulty alert", async () => {
   const channel: Channel = {
-    async send(): Promise<void> {
+    async send(): Promise<"accepted"> {
       throw new Error("down");
     },
   };
@@ -338,11 +340,12 @@ test("a failure of the channel does not stop the endpoint", async () => {
   let fail = true;
   const messages: Message[] = [];
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       if (fail) {
         throw new Error("the channel failed");
       }
       messages.push(message);
+      return "accepted";
     },
   };
   const url = await start(channel);
@@ -450,12 +453,13 @@ test("a failed message of a result gets the answer 500", async () => {
   let fail = true;
   const messages: Message[] = [];
   const channel: Channel = {
-    async send(message: Message): Promise<void> {
+    async send(message: Message): Promise<"accepted"> {
       if (fail) {
         fail = false;
         throw new Error("the channel failed");
       }
       messages.push(message);
+      return "accepted";
     },
   };
   const url = await start(channel);

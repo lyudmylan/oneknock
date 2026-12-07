@@ -49,6 +49,10 @@ test("the core imports no file outside the core", () => {
       .map((source) => `${relative(coreFolder, file)}: ${source}`),
   );
   expect(outside).toEqual([]);
+  // intents/work-item-103.md, check 11: the tries and their wait live in a channel, so the files that send hold no timer.
+  for (const name of ["channel.ts", "judge.ts", "time-limit.ts"]) {
+    expect(readFileSync(join(coreFolder, name), "utf8"), name).not.toMatch(/setTimeout|setInterval/);
+  }
 });
 
 // intents/urgent-event-knock.md, check 9; intents/work-item-98.md, check 9

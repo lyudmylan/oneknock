@@ -3,6 +3,7 @@
 import type { AddressInfo } from "node:net";
 
 import { RecordingChannel } from "./channel/recording.ts";
+import { RetryChannel } from "./channel/retry.ts";
 import { readConfiguration, type Configuration } from "./configuration.ts";
 import { MemoryCostSum } from "./cost/memory.ts";
 import { judgeTimeLimit } from "./core/time-limit.ts";
@@ -21,7 +22,13 @@ try {
   process.exit(1);
 }
 
-const channel = new RecordingChannel(settings.recordFile);
+// Each failed try gives one line to the error output, until the record store holds each try.
+const channel = new RetryChannel(new RecordingChannel(settings.recordFile), {
+  tries: configuration.channelTries,
+  waitMs: configuration.channelWaitMs,
+  timeLimitMs: configuration.channelTimeLimitMs,
+  writeError: (line) => console.error(line),
+});
 const store = new MemoryEventStore();
 const server = createEndpoint({
   rules: configuration.rules,

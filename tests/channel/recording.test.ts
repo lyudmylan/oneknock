@@ -35,6 +35,18 @@ test("a reader gets the messages back in the order of arrival", async () => {
   }
 });
 
+// intents/work-item-103.md, check 9
+test("the recording channel answers accepted", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-recording-"));
+  try {
+    const channel = new RecordingChannel(join(folder, "messages.jsonl"));
+    const message: Message = { level: "knock", identity: "event-1", startTime: "2026-11-20T08:00:00Z", rule: "r" };
+    expect(await channel.send(message)).toBe("accepted");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 // intents/review-corrections.md, check 4
 test("a line that is not complete gives an error with its place", async () => {
   const folder = await mkdtemp(join(tmpdir(), "oneknock-recording-"));

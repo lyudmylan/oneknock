@@ -1,6 +1,6 @@
 // The judgement at the moment the event arrives.
 
-import type { Channel, Message } from "./channel.ts";
+import { sendOrThrow, type Channel, type Message } from "./channel.ts";
 import type { Event } from "./event.ts";
 import type { EventStore } from "./event-store.ts";
 import { matches, type Rule } from "./rule.ts";
@@ -41,7 +41,7 @@ export async function judgeEvent(
     await store.markKnocked(event.identity, event.startTime);
   }
   try {
-    await channel.send(message);
+    await sendOrThrow(channel, message);
   } catch (error) {
     await store.forget(event.identity, event.startTime);
     throw error;

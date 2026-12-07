@@ -214,6 +214,62 @@ test("oneknock does not start with a configuration file that is missing or wrong
   }
 });
 
+// intents/work-item-103.md, check 10
+test("the process ends at its stop while a write blocks on a named pipe", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  // A named pipe with no reader: the open for a write blocks for good.
+  const pipe = join(folder, "messages.jsonl");
+  expect(spawnSync("mkfifo", [pipe]).status).toBe(0);
+  const configFile = join(folder, "configuration.json");
+  await writeFile(configFile, JSON.stringify({ channelTries: 2, channelWaitMs: 50, channelTimeLimitMs: 300 }), "utf8");
+  const child = spawn("node", ["src/main.ts"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      ONEKNOCK_RECORD_FILE: pipe,
+      ONEKNOCK_PORT: "0",
+      ONEKNOCK_TOKENS: TOKEN,
+      ONEKNOCK_CONFIG_FILE: configFile,
+      ONEKNOCK_STOP_WAIT_MS: "1500",
+    },
+  });
+  try {
+    const address = await new Promise<string>((resolve, reject) => {
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+        const found = /(http:\/\/\S+)\s*$/m.exec(output);
+        if (found?.[1] !== undefined) {
+          resolve(found[1]);
+        }
+      });
+      child.on("error", reject);
+      child.on("exit", () => reject(new Error(`the process ended early: ${output}`)));
+    });
+    let errors = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      errors += chunk.toString();
+    });
+    const response = await fetch(`${address}/events`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ state: "open", identity: "event-1", startTime: "2026-11-20T08:00:00Z", urgent: true }),
+    });
+    // Both tries pass their limit, and the failure goes to the sender as before.
+    expect(response.status).toBe(500);
+    expect(errors).toContain("try 1 of 2");
+    expect(errors).toContain("try 2 of 2");
+    const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+    const started = Date.now();
+    child.kill("SIGTERM");
+    expect(await exited).toBe(0);
+    expect(Date.now() - started).toBeLessThan(1500 + 3000);
+  } finally {
+    child.kill("SIGKILL");
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 30000);
+
 // intents/work-item-98.md, check 6
 test("the time limit comes from the configuration file", async () => {
   const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
