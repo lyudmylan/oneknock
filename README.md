@@ -169,6 +169,27 @@ prompt of each run must hold the identity of an open event. The agent does not c
 Replace the address with the address of your oneknock. oneknock answers each accepted call with the status
 200 and an empty body, so it never changes the run of the agent.
 
+## Connect a coding agent through MCP
+
+oneknock has an MCP server in its own process, at the address `<host>/mcp` over HTTP. Each call holds a token of
+oneknock in the header `Authorization: Bearer <token>`; a call with no valid token gets the status 401. In Claude
+Code, add the server with one command (the token is in the variable `ONEKNOCK_TOKEN`):
+
+```sh
+claude mcp add --transport http oneknock http://localhost:8080/mcp --header "Authorization: Bearer $ONEKNOCK_TOKEN"
+```
+
+Replace the address with the address of your oneknock. The server has two tools, each with its own description and
+schema, so the agent needs no other document:
+
+- `send_test_event` sends one urgent test event the way a real event goes, so you see that the channel works. The
+  identity in the message starts with `test-`, and a channel that prints the identity (as the ntfy channel does) shows it. The input `identity` is optional.
+- `read_judgement` gives the stored judgements of one event of your team, in the order of their time. The input is
+  the `identity` and the `startTime` of the event. With no database it says that no judgement is stored.
+
+The tool that gives a token comes later. A way to connect through standard input and output, and a login with OAuth,
+are not built.
+
 ## Replay the record with the rules of today
 
 Change a rule or the threshold in your configuration file, and see what each judgement of the record gives now.

@@ -510,3 +510,54 @@ test("oneknock does not start with the kind jev and no key of Jev, or a wrong on
     await rm(folder, { recursive: true, force: true });
   }
 }, 30000);
+
+// intents/work-item-113.md, check 10
+test("oneknock serves the MCP tools with a token", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  const recordFile = join(folder, "messages.jsonl");
+  const child = spawn("node", ["src/main.ts"], {
+    cwd: root,
+    env: { ...process.env, ONEKNOCK_RECORD_FILE: recordFile, ONEKNOCK_PORT: "0", ONEKNOCK_TOKENS: TOKEN },
+  });
+  try {
+    const address = await new Promise<string>((resolve, reject) => {
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+        const found = /(http:\/\/\S+)\s*$/m.exec(output);
+        if (found?.[1] !== undefined) {
+          resolve(found[1]);
+        }
+      });
+      child.on("error", reject);
+      child.on("exit", () => reject(new Error(`the process ended early: ${output}`)));
+    });
+    const call = (headers: Record<string, string>, method: string, params: unknown): Promise<Response> =>
+      fetch(`${address}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+    expect((await call({}, "tools/list", {})).status).toBe(401);
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const list = (await (await call(auth, "tools/list", {})).json()) as { result: { tools: Array<{ name: string }> } };
+    expect(list.result.tools.map((tool) => tool.name).sort()).toEqual(["read_judgement", "send_test_event"]);
+    const sent = (await (await call(auth, "tools/call", { name: "send_test_event", arguments: {} })).json()) as {
+      result: { content: Array<{ text: string }> };
+    };
+    expect(JSON.parse(sent.result.content[0]!.text)).toMatchObject({ level: "knock" });
+    const messages = await readMessages(recordFile);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.identity).toMatch(/^test-/);
+    const read = (await (
+      await call(auth, "tools/call", { name: "read_judgement", arguments: { identity: "x", startTime: "y" } })
+    ).json()) as { result: { content: Array<{ text: string }> } };
+    expect(JSON.parse(read.result.content[0]!.text)).toMatchObject({ stored: false });
+    const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+    child.kill("SIGTERM");
+    expect(await exited).toBe(0);
+  } finally {
+    child.kill("SIGKILL");
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 30000);

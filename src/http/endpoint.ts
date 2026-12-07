@@ -16,6 +16,7 @@ import type { ModelSetting } from "../core/model.ts";
 import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
 import type { SessionStore } from "../store/session.ts";
+import { handleMcp, MCP_PATH, type JudgementReader } from "../mcp/server.ts";
 import { ClaudeCodeHooks } from "./claude-code.ts";
 
 /** The largest body that the endpoint reads, in bytes. */
@@ -38,6 +39,8 @@ export interface EndpointOptions {
   costs?: CostSum;
   /** The record of the judgements. Without it nothing is recorded. */
   record?: JudgementRecord;
+  /** The read of the record for the MCP tool that reads a judgement. Without it the tool says that no judgement is stored. */
+  reader?: JudgementReader;
   /** The record of rejected calls, calls that name an unknown event, late results and tries. Without it none is recorded. */
   rejections?: RejectionRecord;
   /** The event formats by name: `POST /events/<name>` reads its body with the format of this name. */
@@ -251,6 +254,10 @@ async function handle(
     answer(res, 401, { error: "a valid token is needed" }, { "www-authenticate": "Bearer" });
     return;
   }
+  if (path === MCP_PATH) {
+    await handleMcpCall(req, res, options);
+    return;
+  }
   let format: EventFormat | undefined;
   const isResults = path === "/results";
   const isSteps = path === "/steps";
@@ -339,6 +346,50 @@ async function handle(
   } catch {
     answer(res, 500, { error: "the channel failed" });
   }
+}
+
+/** A call to the MCP server: the token is checked already. The call becomes a `Request`, and the `Response` goes back. */
+async function handleMcpCall(req: IncomingMessage, res: ServerResponse, options: EndpointOptions): Promise<void> {
+  let body: string | undefined;
+  if (req.method === "POST") {
+    let sent = false;
+    body = await readBody(req, () => {
+      sent = true;
+      answer(res, 413, { error: "the body is larger than 1 MB" });
+    });
+    if (sent || body === undefined) {
+      return;
+    }
+  } else {
+    req.resume();
+  }
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value !== undefined) {
+      headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+    }
+  }
+  const request = new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? MCP_PATH}`, {
+    method: req.method ?? "GET",
+    headers,
+    ...(body === undefined ? {} : { body }),
+  });
+  const response = await handleMcp(request, {
+    rules: options.rules,
+    channel: options.channel,
+    store: options.store,
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.reader === undefined ? {} : { reader: options.reader }),
+    ...(recordingOf(options) === undefined ? {} : { recording: recordingOf(options) as Recording }),
+  });
+  const out: Record<string, string> = {};
+  response.headers.forEach((value, name) => {
+    out[name] = value;
+  });
+  delete out["content-length"];
+  const payload = Buffer.from(await response.arrayBuffer());
+  res.writeHead(response.status, { ...out, "content-length": payload.length });
+  res.end(payload);
 }
 
 /** The record with the rules in force, or undefined when the endpoint has no record. */
