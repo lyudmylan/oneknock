@@ -221,6 +221,22 @@ judgement. It applies nothing, writes no token into a file and pushes nothing: y
 change and apply them yourself. A detector other than Alertmanager and an agent that is not built on Claude Code
 are not covered.
 
+## Write the knowledge with the knowledge agent
+
+The knowledge agent is a skill: the folder [`skills/oneknock-knowledge/`](skills/oneknock-knowledge/) with its
+`SKILL.md`. It writes the knowledge about the services of your team as Markdown files in the Open Knowledge
+Format, version 0.3, which oneknock reads (the setting `knowledge`). To get it, copy the folder into
+`.claude/skills/` of the repository of your team, or name the folder to your coding agent, and run it in the
+coding agent, inside that repository. It asks for the knowledge folder.
+
+It reads the code, the configuration, the alert rules and the documents of the operation, and writes one file
+for each service: what it does, what it depends on, its normal state, how it fails and what a person does then.
+Each statement names its source, and a part with no source reads "not found". Each file has a `type` and the
+key `generated`, and the folder gets an `index.md` with the version of the format. It applies nothing, writes
+no secret into a file and pushes nothing: you review the files as a normal change. When a file is right, add the
+key `verified` yourself; the skill never writes it. A second run changes only the files that are out of date,
+and it tells you when a file that has `verified` changed, because its new text needs a new review.
+
 ## Replay the record with the rules of today
 
 Change a rule or the threshold in your configuration file, and see what each judgement of the record gives now.
