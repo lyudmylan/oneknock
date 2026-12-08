@@ -1,6 +1,6 @@
 # Plan: the setup agent writes the configuration of a team (#115)
 
-Intent: `intents/work-item-115.md`, checks 1 to 8.
+Intent: `intents/work-item-115.md`, checks 1 to 9.
 
 ## Steps
 
@@ -13,7 +13,8 @@ Intent: `intents/work-item-115.md`, checks 1 to 8.
 3. Add the tests that read the skill, the example, the MCP server source and the README.
 4. Document how an engineer gets and runs the skill in the README, the row of the setup agent in
    `docs/architecture.md`, and "Parts" in `docs/product.md`.
-5. Run `pnpm typecheck` and `pnpm test`.
+5. Add the test that Step 6 of the skill hands over to the knowledge agent and stops when it is absent, after Step 5 and before "The result".
+6. Run `pnpm typecheck` and `pnpm test`.
 
 ## Files
 
