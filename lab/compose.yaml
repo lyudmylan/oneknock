@@ -21,6 +21,7 @@ services:
     image: prom/prometheus:v3.5.0
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../on-call/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
     ports:
       - "127.0.0.1:${LAB_PROMETHEUS_PORT:-9090}:9090"
     depends_on:

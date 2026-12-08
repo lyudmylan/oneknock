@@ -103,3 +103,13 @@ test("the lab uses the recording channel and no phone", () => {
     expect(text).not.toMatch(/NTFY|BARK|PHONE/i);
   }
 });
+
+// intents/work-item-118.md, check 5
+test("prometheus of the lab loads the default alert rules", () => {
+  expect(read("lab/prometheus.yml")).toMatch(/^rule_files:\n\s+- \/etc\/prometheus\/alert-rules\.yml$/m);
+  expect(service("prometheus")).toContain("- ../on-call/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro");
+  const check = read("lab/check.ts");
+  expect(check).toContain("/api/v1/rules");
+  expect(check).toContain("oneknock-defaults");
+  expect(read("on-call/alert-rules.yml")).toContain("- name: oneknock-defaults");
+});

@@ -1,0 +1,158 @@
+# Rule tests of the default alert rules: promtool test rules alert-rules.test.yml
+# Each rule has a case that fires and a case of the healthy state that does not.
+# The series of /metrics and /health are in the cases to show that the rules leave them out.
+rule_files:
+  - alert-rules.yml
+evaluation_interval: 15s
+tests:
+  - name: D1 fires the status rule and the exception rule
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{method="GET",path="/products/{product_id}",status="500"}'
+        values: '0+5x20'
+      - series: 'http_requests_total{method="GET",path="/products/{product_id}",status="200"}'
+        values: '0+5x20'
+      - series: 'http_requests_total{method="GET",path="/metrics",status="200"}'
+        values: '0+1x20'
+      - series: 'http_exceptions_total{type="ZeroDivisionError"}'
+        values: '0+5x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServerErrorShareHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than 5 percent of the answers have a status from 500 to 599.
+      - eval_time: 5m
+        alertname: UnhandledExceptions
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Code raised exceptions that no code handled.
+
+  - name: D2 fires the status rule and the exception rule
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{method="POST",path="/orders",status="500"}'
+        values: '0+5x20'
+      - series: 'http_requests_total{method="POST",path="/orders",status="201"}'
+        values: '0+5x20'
+      - series: 'http_requests_total{method="GET",path="/health",status="200"}'
+        values: '0+3x20'
+      - series: 'http_exceptions_total{type="TypeError"}'
+        values: '0+5x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServerErrorShareHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than 5 percent of the answers have a status from 500 to 599.
+      - eval_time: 5m
+        alertname: UnhandledExceptions
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Code raised exceptions that no code handled.
+
+  - name: chaos mode fires the status rule over raw paths and raises no exception
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{method="GET",path="/products/1",status="503"}'
+        values: '0+3x20'
+      - series: 'http_requests_total{method="GET",path="/products/2",status="503"}'
+        values: '0+3x20'
+      - series: 'http_requests_total{method="POST",path="/orders",status="503"}'
+        values: '0+3x20'
+      - series: 'http_requests_total{method="GET",path="/products/1",status="200"}'
+        values: '0+5x20'
+      - series: 'http_exceptions_total{type="ZeroDivisionError"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServerErrorShareHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than 5 percent of the answers have a status from 500 to 599.
+      - eval_time: 5m
+        alertname: UnhandledExceptions
+        exp_alerts: []
+
+  - name: a slow answer fires the mean answer time rule
+    interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_sum{method="GET",path="/products/1"}'
+        values: '0+20x20'
+      - series: 'http_request_duration_seconds_count{method="GET",path="/products/1"}'
+        values: '0+10x20'
+      - series: 'http_requests_total{method="GET",path="/products/1",status="200"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MeanAnswerTimeHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The mean answer time is above 1 second.
+
+  - name: full downtime fires the rule on up with the severity critical
+    interval: 15s
+    input_series:
+      - series: 'up{instance="lab-service:8000",job="lab-service"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: lab-service:8000
+              job: lab-service
+            exp_annotations:
+              summary: Prometheus cannot read a target.
+
+  - name: the healthy state fires no rule
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{method="GET",path="/products/1",status="200"}'
+        values: '0+10x20'
+      - series: 'http_requests_total{method="POST",path="/orders",status="201"}'
+        values: '0+5x20'
+      - series: 'http_requests_total{method="GET",path="/metrics",status="200"}'
+        values: '0+1x20'
+      - series: 'http_requests_total{method="GET",path="/metrics",status="500"}'
+        values: '0+4x20'
+      - series: 'http_requests_total{method="GET",path="/health",status="200"}'
+        values: '0+3x20'
+      - series: 'http_exceptions_total{type="ZeroDivisionError"}'
+        values: '0+0x20'
+      - series: 'http_request_duration_seconds_sum{method="GET",path="/products/1"}'
+        values: '0+0.2x20'
+      - series: 'http_request_duration_seconds_count{method="GET",path="/products/1"}'
+        values: '0+10x20'
+      - series: 'http_request_duration_seconds_sum{method="GET",path="/health"}'
+        values: '0+50x20'
+      - series: 'http_request_duration_seconds_count{method="GET",path="/health"}'
+        values: '0+10x20'
+      - series: 'up{instance="lab-service:8000",job="lab-service"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServerErrorShareHigh
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: UnhandledExceptions
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MeanAnswerTimeHigh
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: TargetDown
+        exp_alerts: []

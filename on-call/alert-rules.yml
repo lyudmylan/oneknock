@@ -1,0 +1,36 @@
+# Default alert rules of the on-call use case, for Prometheus. A team uses them as a template for its own rules.
+# They work only where the services report measurements under the names used here: http_requests_total (labels
+# status and path), http_exceptions_total, http_request_duration_seconds_sum and _count, and up.
+# The rules are general: none names a row of one service. Reads of Prometheus (/metrics) and the health check
+# (/health) are left out of each rate of requests. To replace the rules: copy this file, change the expressions
+# and the names to the measurements of your services, and add the file to rule_files in the configuration of
+# Prometheus.
+# A fault that changes no measurement gets no rule: CPU burn, a hang, and held memory (only a peak in
+# process_max_rss_bytes). Such a fault is a danger that no alert rule covers (#21).
+groups:
+  - name: oneknock-defaults
+    rules:
+      - alert: ServerErrorShareHigh
+        expr: sum(rate(http_requests_total{status=~"5..",path!~"/metrics|/health"}[1m])) / sum(rate(http_requests_total{path!~"/metrics|/health"}[1m])) > 0.05
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5 percent of the answers have a status from 500 to 599.
+      - alert: UnhandledExceptions
+        expr: sum(rate(http_exceptions_total[1m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Code raised exceptions that no code handled.
+      - alert: MeanAnswerTimeHigh
+        expr: sum(rate(http_request_duration_seconds_sum{path!~"/metrics|/health"}[1m])) / sum(rate(http_request_duration_seconds_count{path!~"/metrics|/health"}[1m])) > 1
+        labels:
+          severity: warning
+        annotations:
+          summary: The mean answer time is above 1 second.
+      - alert: TargetDown
+        expr: up == 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus cannot read a target.
