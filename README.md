@@ -311,7 +311,7 @@ The oneknock lab is one Docker Compose file, `lab/compose.yaml`, with five parts
 The default alert rules, `on-call/alert-rules.yml`, work only where the services of a team report measurements under the names that the rules use: `http_requests_total` with `status` and `path`, `http_exceptions_total`, `http_request_duration_seconds_sum` and `_count`, and `up`. A team copies the file, replaces the expressions and the names with its own, and adds the file to `rule_files` of its Prometheus. CPU burn, a hang and held memory change no measurement, so they get no rule: they are a danger that no alert rule covers (#21). The rule tests run with `promtool` from the image of the lab: `docker run --rm --entrypoint promtool -v "$PWD/on-call:/rules:ro" prom/prometheus:v3.5.0 test rules /rules/alert-rules.test.yml`.
 
 The check `node lab/check.ts` starts the five parts in a temporary project with no agent, reads that each part
-is ready and that Alertmanager reaches oneknock, and removes everything. It needs Docker.
+is ready, that Alertmanager reaches oneknock and that Prometheus has loaded the group `oneknock-defaults`, and removes everything. It needs Docker.
 
 ## How oneknock is built
 
