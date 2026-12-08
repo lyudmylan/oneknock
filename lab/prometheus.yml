@@ -1,0 +1,16 @@
+# Prometheus of the lab: it reads the measurements of the lab service and sends its alerts to Alertmanager.
+# The alert rules come with the next work item; this file names no rule yet.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: lab-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["lab-service:8000"]
