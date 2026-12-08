@@ -157,6 +157,9 @@ jobs:
                 SECOND=true
               else
                 rm -f "$RUNNER_TEMP/review/faults.md"
+                if [ "$CODE" != "0" ]; then
+                  echo "the command close ended with the code $CODE: no second try starts, and the step that posts decides"
+                fi
               fi
             fi
           fi
@@ -241,7 +244,12 @@ jobs:
           elif [ -s "$RUNNER_TEMP/review/first-report.md" ]; then
             cp "$RUNNER_TEMP/review/first-report.md" "$RUNNER_TEMP/review/report.md"
           elif [ -z "$FIRST_FILE" ] || [ ! -f "$FIRST_FILE" ]; then
-            echo "the run of the reviewer left no record: no report to post"
+            # The step before moved the record of the first try to first-record.json only when a second try starts.
+            if [ -f "$RUNNER_TEMP/review/first-record.json" ]; then
+              echo "the second try of the reviewer left no record: no report to post"
+            else
+              echo "the run of the reviewer left no record: no report to post"
+            fi
             exit 0
           else
             jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$FIRST_FILE" \
