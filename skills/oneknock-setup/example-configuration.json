@@ -1,0 +1,20 @@
+{
+  "rules": [
+    { "name": "an urgent event gets a knock", "when": { "value": "urgent", "equals": true }, "action": "knock" }
+  ],
+  "timeLimitSeconds": 600,
+  "channelTries": 3,
+  "channelWaitMs": 1000,
+  "channelTimeLimitMs": 10000,
+  "formats": {
+    "alertmanager": { "kind": "alertmanager", "options": { "urgentLabel": "severity", "urgentValue": "critical" } }
+  },
+  "model": {
+    "kind": "claude",
+    "options": { "model": "claude-haiku-5-5", "inputPricePerMillion": 0.1, "outputPricePerMillion": 0.5 },
+    "instruction": "Decide whether the result of the agent shows that an engineer must act now. Answer with the confidence that a person is needed.",
+    "threshold": 0.5,
+    "timeLimitMs": 10000
+  },
+  "channel": { "kind": "ntfy", "server": "https://ntfy.sh" }
+}

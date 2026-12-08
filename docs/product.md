@@ -155,8 +155,14 @@ minutes. A second use case comes later.
   default configuration file `on-call/configuration.json`, with the rule "an urgent event gets a knock",
   the format of Alertmanager and the time limit. A team copies the file and changes the copy. The rest is
   not built yet.
-- The setup agent and the knowledge agent connect the stack of a team and write the knowledge. They
-  are not built yet.
+- The setup agent is a skill, the folder `skills/oneknock-setup/`. An engineer runs it one time in a coding
+  agent, inside the repository of the team. It asks for the address of oneknock, the label of an urgent alert,
+  the time limit, the model and the channel, and it writes three files: the configuration file of oneknock,
+  the lines for Alertmanager, and the four HTTP hooks for Claude Code. It gets a token for each sender through
+  the MCP server, shows each one time, sends a test event and reads its judgement, and then hands over to the
+  knowledge agent. It applies nothing, writes no token into a file and pushes nothing: the engineer reviews its
+  result as a normal change.
+- The knowledge agent connects the stack of a team and writes the knowledge. It is not built yet.
 
 The repository holds the first code of the core, an HTTP endpoint for events, steps and results that reads the format of
 Alertmanager, a store of events in memory or on PostgreSQL (with the setting `ONEKNOCK_DATABASE_URL`, the open events, their steps and the sessions of the agents survive a restart) and a recording channel today, and oneknock starts as one
