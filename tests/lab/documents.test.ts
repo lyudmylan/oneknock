@@ -22,6 +22,7 @@ test("the documents say how to run the lab scenarios and how to read the result"
     "time limit",
     "no agent",
     "exit code",
+    "still firing",
   ]) {
     expect(section).toContain(text);
   }
@@ -29,7 +30,7 @@ test("the documents say how to run the lab scenarios and how to read the result"
     expect(read(name)).toContain("lab/scenarios");
   }
   expect(read("docs/architecture.md")).toContain("#119");
-  expect(read("docs/product.md")).toContain("time limit");
+  expect(read("docs/product.md")).toContain("lab/scenarios.ts <folder>");
 });
 
 // intents/work-item-117.md, check 7

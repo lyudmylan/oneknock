@@ -332,6 +332,11 @@ container, sends the requests itself for as long as it waits (the lab service se
 container for `downtime`, waits at most `--wait-ms` for the action of oneknock, and reads the record. The action is
 `knock` when the record holds a message with the level `knock` for the scenario, and `no-knock` otherwise.
 
+Known limit: the command restarts only the lab service. It does not reset Prometheus, Alertmanager or the state of
+oneknock, so an alert of one scenario can be still firing when the next one starts, and a late knock can land in
+the window of the next scenario. Set `--wait-ms` above the time that the alerts need to resolve, and read the counts
+with this limit in mind.
+
 The result file is JSON. It holds each scenario with its known answer, its `action` and whether it is `right`, the
 count `falsePositives` (a knock for a scenario that needs no person) and the count `falseNegatives` (a scenario that
 needs a person and gets no knock). The command changes no number and prints both counts, also when they are above

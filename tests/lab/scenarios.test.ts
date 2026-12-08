@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { expect, test } from "vitest";
 
-import { main, readScenarios, type Lab, type LabRequest, type RecordedMessage } from "../../lab/scenarios.ts";
+import { main, readScenarios, resolveSettings, type Lab, type LabRequest, type RecordedMessage } from "../../lab/scenarios.ts";
 
 const root = join(import.meta.dirname, "..", "..");
 
@@ -181,4 +181,50 @@ test("the first scenarios of the repository hold the four known answers", () => 
   });
   expect(byName["full-downtime"]).toMatchObject({ answer: "person", state: "downtime" });
   expect(byName.healthy).toMatchObject({ answer: "no-person", state: "healthy", requests: [{ method: "GET", path: "/products/1" }] });
+});
+
+// intents/work-item-119.md, check 3 (the requests go on while the scenario runs)
+test("the requests of a scenario are sent again while it waits for the action", async () => {
+  const folder = folderWith({ "a.json": scenario("a", "person", "defect", "/a") });
+  class LateLab extends FakeLab {
+    override async readRecord() {
+      if (this.log.filter((l) => l.startsWith("pause")).length >= 2 && this.record.length === 0) {
+        this.record.push({ level: "knock" });
+      }
+      return [...this.record];
+    }
+  }
+  const lab = new LateLab(() => undefined);
+  const { file } = await run(folder, lab);
+  expect(lab.log.filter((l) => l === "send GET /a").length).toBeGreaterThanOrEqual(3);
+  expect(JSON.parse(readFileSync(file, "utf8")).scenarios[0].action).toBe("knock");
+});
+
+// intents/work-item-119.md, check 10
+test("the settings of the lab come from flags or from lab/.env", () => {
+  const dir = mkdtempSync(join(tmpdir(), "oneknock-env-"));
+  const envFile = join(dir, ".env");
+  writeFileSync(
+    envFile,
+    "LAB_SERVICE_URL=http://env.example:1\nLAB_PROJECT=fromenv\nLAB_WAIT_MS=111\nLAB_RECORD_FILE=/env/record\nLAB_INTERVAL_MS=7\n",
+  );
+  const fromEnv = resolveSettings(["--env-file", envFile, "scenarios", "result.json"], dir);
+  expect(fromEnv.settings.serviceUrl).toBe("http://env.example:1");
+  expect(fromEnv.settings.project).toBe("fromenv");
+  expect(fromEnv.settings.recordFile).toBe("/env/record");
+  expect(fromEnv.options).toEqual({ waitMs: 111, intervalMs: 7 });
+
+  const flags = resolveSettings(
+    ["--env-file", envFile, "--service-url", "http://flag.example:2", "--project", "p", "--wait-ms", "5", "--record-file", "/f", "scenarios", "result.json"],
+    dir,
+  );
+  expect(flags.settings.serviceUrl).toBe("http://flag.example:2");
+  expect(flags.settings.project).toBe("p");
+  expect(flags.settings.recordFile).toBe("/f");
+  expect(flags.options.waitMs).toBe(5);
+  expect(flags.options.intervalMs).toBe(7);
+
+  const none = resolveSettings([join(dir, "x"), "r.json", "--env-file", join(dir, "missing")], dir);
+  expect(none.options.waitMs).toBe(60000);
+  expect(none.settings.serviceUrl).toBe("http://127.0.0.1:8000");
 });

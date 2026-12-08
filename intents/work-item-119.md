@@ -53,10 +53,12 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/lab/documents.test.ts::the documents say how to run the lab scenarios and how to read the result`
 9. The product test of the core stays green; no scenario of it changes, because the core does not change.
    command: `node product-test/run.ts`
-10. The quality gate and the contract checks pass, with the documents changed.
+10. The settings of the lab (the address of the lab service, the address of Docker Compose project, the record file, the wait) come from flags or from `lab/.env`, and a flag overrides `lab/.env`.
+    test: `tests/lab/scenarios.test.ts::the settings of the lab come from flags or from lab/.env`
+11. The quality gate and the contract checks pass, with the documents changed.
     command: `charter-gate quality --contract charter.toml`
     command: `charter-check all charter.toml`
 
 ## Manual checks
 
-11. The engineer who runs the lab runs the command one time with the agent that investigates and reads the result file. who: the engineer who runs the lab. Not automatic: the agent runs with the login of the engineer, and a run needs Docker and a model.
+12. The engineer who runs the lab runs the command one time with the agent that investigates and reads the result file. who: the engineer who runs the lab. Not automatic: the agent runs with the login of the engineer, and a run needs Docker and a model.

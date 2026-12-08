@@ -145,6 +145,7 @@ async function runScenario(scenario: Scenario, lab: Lab, options: Options): Prom
     await lab.stopService();
   }
   let waited = 0;
+  let failed = false;
   try {
     for (;;) {
       for (const request of scenario.requests) {
@@ -160,9 +161,19 @@ async function runScenario(scenario: Scenario, lab: Lab, options: Options): Prom
       await lab.pause(step);
       waited += step;
     }
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
     if (scenario.state === "downtime") {
-      await lab.startService();
+      try {
+        await lab.startService();
+      } catch (second) {
+        // Keep the first error of the scenario; the failed start does not replace it.
+        if (!failed) {
+          throw second;
+        }
+      }
     }
   }
 }
@@ -317,42 +328,52 @@ function number(value: string, flag: string): number {
   return Number(value);
 }
 
+/** Reads the flags and `lab/.env`: a flag overrides `lab/.env`, and `lab/.env` overrides the default. */
+export function resolveSettings(
+  argv: string[],
+  root: string,
+): { folder: string; resultFile: string; settings: RealSettings; options: Options } {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      "service-url": { type: "string" },
+      project: { type: "string" },
+      "env-file": { type: "string" },
+      "compose-file": { type: "string" },
+      "record-file": { type: "string" },
+      "record-path": { type: "string" },
+      "wait-ms": { type: "string" },
+      "interval-ms": { type: "string" },
+    },
+  });
+  const [folder, resultFile] = positionals;
+  if (folder === undefined || resultFile === undefined || positionals.length !== 2) {
+    throw new Error("usage: node lab/scenarios.ts <folder> <result file> [flags]");
+  }
+  const envFile = values["env-file"] ?? join(root, "lab", ".env");
+  const env = readEnvFile(envFile);
+  const pick = (flag: string | undefined, key: string, fallback: string): string => flag ?? env[key] ?? fallback;
+  const settings: RealSettings = {
+    serviceUrl: pick(values["service-url"], "LAB_SERVICE_URL", `http://127.0.0.1:${env.LAB_SERVICE_PORT ?? "8000"}`),
+    project: pick(values.project, "LAB_PROJECT", "oneknock-lab"),
+    envFile,
+    composeFile: pick(values["compose-file"], "LAB_COMPOSE_FILE", join(root, "lab", "compose.yaml")),
+    recordFile: values["record-file"] ?? env.LAB_RECORD_FILE,
+    recordPath: pick(values["record-path"], "ONEKNOCK_RECORD_FILE", "/data/messages.jsonl"),
+    requestTimeoutMs: 5000,
+  };
+  const options: Options = {
+    waitMs: number(pick(values["wait-ms"], "LAB_WAIT_MS", "60000"), "wait-ms"),
+    intervalMs: Math.max(1, number(pick(values["interval-ms"], "LAB_INTERVAL_MS", "1000"), "interval-ms")),
+  };
+  return { folder, resultFile, settings, options };
+}
+
 async function cli(): Promise<number> {
   const root = resolve(import.meta.dirname, "..");
   try {
-    const { values, positionals } = parseArgs({
-      allowPositionals: true,
-      options: {
-        "service-url": { type: "string" },
-        project: { type: "string" },
-        "env-file": { type: "string" },
-        "compose-file": { type: "string" },
-        "record-file": { type: "string" },
-        "record-path": { type: "string" },
-        "wait-ms": { type: "string" },
-        "interval-ms": { type: "string" },
-      },
-    });
-    const [folder, resultFile] = positionals;
-    if (folder === undefined || resultFile === undefined || positionals.length !== 2) {
-      throw new Error("usage: node lab/scenarios.ts <folder> <result file> [flags]");
-    }
-    const envFile = values["env-file"] ?? join(root, "lab", ".env");
-    const env = readEnvFile(envFile);
-    const pick = (flag: string | undefined, key: string, fallback: string): string => flag ?? env[key] ?? fallback;
-    const settings: RealSettings = {
-      serviceUrl: pick(values["service-url"], "LAB_SERVICE_URL", `http://127.0.0.1:${env.LAB_SERVICE_PORT ?? "8000"}`),
-      project: pick(values.project, "LAB_PROJECT", "oneknock-lab"),
-      envFile,
-      composeFile: pick(values["compose-file"], "LAB_COMPOSE_FILE", join(root, "lab", "compose.yaml")),
-      recordFile: values["record-file"] ?? env.LAB_RECORD_FILE,
-      recordPath: pick(values["record-path"], "ONEKNOCK_RECORD_FILE", "/data/messages.jsonl"),
-      requestTimeoutMs: 5000,
-    };
-    const options: Options = {
-      waitMs: number(pick(values["wait-ms"], "LAB_WAIT_MS", "60000"), "wait-ms"),
-      intervalMs: Math.max(1, number(pick(values["interval-ms"], "LAB_INTERVAL_MS", "1000"), "interval-ms")),
-    };
+    const { folder, resultFile, settings, options } = resolveSettings(process.argv.slice(2), root);
     return await main(folder, resultFile, realLab(settings, root), options, (line) => console.log(line));
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : String(error)}`);

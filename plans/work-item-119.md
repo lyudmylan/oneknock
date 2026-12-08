@@ -17,6 +17,8 @@ Intent: `intents/work-item-119.md`, checks 1 to 10.
 - `tests/lab/scenarios.test.ts` (new), `tests/lab/documents.test.ts`
 - `.charter-run/change-request.md`
 
+The answer to the reviews also changes `lab/scenarios.ts` (`resolveSettings`, kept first error), the README and `docs/architecture.md` (the known limit of scenario isolation), and both test files.
+
 ## Tests
 
 - `tests/lab/scenarios.test.ts`: the seven names of the checks 1 to 7 of the intent, against a lab that the test replaces.
