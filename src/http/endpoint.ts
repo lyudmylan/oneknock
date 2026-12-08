@@ -17,6 +17,8 @@ import type { Rule } from "../core/rule.ts";
 import type { EventFormat } from "../format/event-format.ts";
 import type { SessionStore } from "../store/session.ts";
 import { handleMcp, MCP_PATH, type JudgementReader } from "../mcp/server.ts";
+import { FIRST_TEAM } from "../store/postgres.ts";
+import type { TokenStore } from "../store/token-store.ts";
 import { ClaudeCodeHooks } from "./claude-code.ts";
 
 /** The largest body that the endpoint reads, in bytes. */
@@ -31,6 +33,8 @@ export interface EndpointOptions {
   sessions?: SessionStore;
   /** The tokens that oneknock knows. A call with no one of them is rejected with 401. */
   tokens: readonly string[];
+  /** The tokens that the MCP tool made, stored as hashes. A call with one of them is valid as a call with a token of `tokens`. Without it only `tokens` are valid. */
+  tokenStore?: TokenStore;
   /** The model that judges a result that no rule decides. Without it such a result gets a knock. */
   model?: ModelSetting;
   /** Gives the time of the call as a Date. Without it the endpoint reads the clock. */
@@ -185,23 +189,33 @@ function digest(text: string): Buffer {
   return createHash("sha256").update(text).digest();
 }
 
-/** The reason why a call has no valid token, or undefined when it has one. */
-function tokenProblem(req: IncomingMessage, known: readonly Buffer[]): "no token" | "unknown token" | undefined {
+/** The team of the valid token of a call, or the reason why the call has none. */
+async function checkToken(
+  req: IncomingMessage,
+  known: readonly Buffer[],
+  stored: TokenStore | undefined,
+): Promise<{ team: string } | { problem: "no token" | "unknown token" }> {
   const header = req.headers.authorization;
   const found = header === undefined ? null : /^Bearer[ \t]+(\S+)[ \t]*$/i.exec(header);
   if (found?.[1] === undefined) {
-    return "no token";
+    return { problem: "no token" };
   }
   // Hashes have equal length, so the comparison takes the same time for each place of a difference.
-  // Each known token is compared: the loop does not stop at the first match.
+  // Each token of the setting is compared, and the loop does not stop at the first match.
   const sent = digest(found[1]);
-  let valid = false;
+  let team: string | undefined;
   for (const hash of known) {
     if (timingSafeEqual(sent, hash)) {
-      valid = true;
+      team = FIRST_TEAM;
     }
   }
-  return valid ? undefined : "unknown token";
+  // A stored token is found by a lookup on its hash, not by a comparison in constant time: the key is the SHA-256 of the sent token,
+  // so a difference of time tells nothing about a stored token. The lookup runs only when no token of the setting matched.
+  const row = stored === undefined || team !== undefined ? undefined : await stored.find(sent.toString("hex"));
+  if (row !== undefined) {
+    team = row.team;
+  }
+  return team === undefined ? { problem: "unknown token" } : { team };
 }
 
 /** Creates the server of the endpoint. The caller starts it with listen. */
@@ -245,8 +259,9 @@ async function handle(
       writeError("a rejected call was not recorded");
     }
   };
-  const problem = tokenProblem(req, known);
-  if (problem !== undefined) {
+  const access = await checkToken(req, known, options.tokenStore);
+  if ("problem" in access) {
+    const { problem } = access;
     req.resume();
     const writeError = options.writeError ?? ((line: string) => console.error(line));
     writeError(`${req.method ?? ""} ${path.slice(0, 200)}: ${problem}`);
@@ -255,7 +270,7 @@ async function handle(
     return;
   }
   if (path === MCP_PATH) {
-    await handleMcpCall(req, res, options);
+    await handleMcpCall(req, res, options, access.team);
     return;
   }
   let format: EventFormat | undefined;
@@ -349,7 +364,7 @@ async function handle(
 }
 
 /** A call to the MCP server: the token is checked already. The call becomes a `Request`, and the `Response` goes back. */
-async function handleMcpCall(req: IncomingMessage, res: ServerResponse, options: EndpointOptions): Promise<void> {
+async function handleMcpCall(req: IncomingMessage, res: ServerResponse, options: EndpointOptions, team: string): Promise<void> {
   let body: string | undefined;
   if (req.method === "POST") {
     let sent = false;
@@ -378,6 +393,8 @@ async function handleMcpCall(req: IncomingMessage, res: ServerResponse, options:
     rules: options.rules,
     channel: options.channel,
     store: options.store,
+    team,
+    ...(options.tokenStore === undefined ? {} : { tokens: options.tokenStore }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.reader === undefined ? {} : { reader: options.reader }),
     ...(recordingOf(options) === undefined ? {} : { recording: recordingOf(options) as Recording }),

@@ -137,8 +137,10 @@ minutes. A second use case comes later.
   configuration (the kinds `stored`, `jev` and `claude`). It keeps the steps of the agent for each event, and a knock that
   comes from a result, or from the time limit, holds them. The rest is not built yet.
 - The MCP server is in the process of oneknock, at the address `/mcp`, and each call holds a token. A coding agent
-  of the team calls two tools: `send_test_event` sends a test event, so the person sees that the channel works,
-  and `read_judgement` reads the stored judgements of one event. The tool that gives a token comes next.
+  of the team calls three tools: `send_test_event` sends a test event, so the person sees that the channel works,
+  `read_judgement` reads the stored judgements of one event, and `create_token` makes a token for one sender of the
+  team, the detector or the agent, and shows it one time. A token is stored as a hash only, and the tool needs the
+  database. The first call needs a token of the settings of the process.
 - The installation: a team installs oneknock in its own environment with one Docker Compose file, which holds
   oneknock and PostgreSQL, so the open events survive a restart.
 - The replay is a command, `node src/replay.ts`. A person who changes a rule or the threshold runs it to see

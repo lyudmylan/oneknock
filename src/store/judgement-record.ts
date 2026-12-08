@@ -10,7 +10,7 @@ export type StoredRow = JudgementRow & { team: string };
 /** Holds the rows in a list; they do not survive a restart. It is for the tests and for a process with no database. */
 export class MemoryJudgementRecord implements JudgementRecord {
   private readonly stored: StoredRow[] = [];
-  private readonly team: string;
+  readonly team: string;
 
   constructor(team: string = FIRST_TEAM) {
     this.team = team;
@@ -68,7 +68,7 @@ function json(value: unknown): string | null {
 /** Keeps the rows in PostgreSQL. Each row holds its team and each read names it. */
 export class PostgresJudgementRecord implements JudgementRecord {
   private readonly pool: Pool;
-  private readonly team: string;
+  readonly team: string;
 
   constructor(pool: Pool, team: string = FIRST_TEAM) {
     this.pool = pool;
