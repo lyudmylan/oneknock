@@ -1,0 +1,6 @@
+{
+  "name": "d1-product-3-fails",
+  "answer": "person",
+  "state": "defect",
+  "requests": [{ "method": "GET", "path": "/products/3" }]
+}

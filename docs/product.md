@@ -153,13 +153,13 @@ minutes. A second use case comes later.
 - The oneknock lab starts with one command: the Docker Compose file `lab/compose.yaml` names its five parts
   and their versions (oneknock, PostgreSQL, the lab service, Prometheus and Alertmanager), and the README says
   how to start it. Alertmanager sends each alert to oneknock and to the agent that investigates, which runs
-  outside the file. Prometheus loads the default alert rules (see the next item). The scenarios are not built yet.
+  outside the file. Prometheus loads the default alert rules (see the next item). One command, `node lab/scenarios.ts <folder> <result file>`, runs the lab scenarios from alert to action and writes the count of false positives and the count of false negatives as they are; a scenario is one JSON file with a known answer, and the folder `lab/scenarios/` holds the first four (D1, D2, full downtime, healthy). A run with no agent that investigates ends each event at the time limit, and the result file says so. The README says how to run it and how to read the result.
 - The on-call use case holds the default rules, the default model with its instruction and its
   threshold, the template of alert rules, the lab scenarios and the results. Today it holds two things: the
   default configuration file `on-call/configuration.json`, with the rule "an urgent event gets a knock",
   the format of Alertmanager and the time limit, and the default alert rules (see the next item). A team
   copies the files and changes the copies. The default model, the template of the rules by which the
-  detector raises events, and the lab scenarios are not built yet.
+  detector raises events are not built yet; the first lab scenarios are in `lab/scenarios/`.
 - The default alert rules are the file `on-call/alert-rules.yml`, with four general rules: a share of answers with a status from 500 to 599, a rate of exceptions that no code handled, a mean answer time, and a target that Prometheus cannot read. Together they fire for the two seeded defects of the lab service, for chaos mode, for a slow answer and for full downtime; the healthy state fires none. The rule for a target that cannot be read has `severity` `critical`, so oneknock knocks at once. The default rules work only where the services of a team report measurements under the names that the rules use (`http_requests_total` with `status` and `path`, `http_exceptions_total`, `http_request_duration_seconds_sum` and `_count`, and `up`). A team copies the file, replaces the expressions and the names with its own, and adds the file to `rule_files` of its Prometheus. CPU burn, a hang and held memory change no measurement, so they get no rule: they are a danger that no alert rule covers (#21).
 - The setup agent is a skill, the folder `skills/oneknock-setup/`. An engineer runs it one time in a coding
   agent, inside the repository of the team. It asks for the address of oneknock, the label of an urgent alert,

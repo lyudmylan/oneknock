@@ -313,6 +313,32 @@ The default alert rules, `on-call/alert-rules.yml`, work only where the services
 The check `node lab/check.ts` starts the five parts in a temporary project with no agent, reads that each part
 is ready, that Alertmanager reaches oneknock and that Prometheus has loaded the group `oneknock-defaults`, and removes everything. It needs Docker.
 
+### Run the lab scenarios
+
+With the lab started, one command runs the scenarios: `node lab/scenarios.ts <folder> <result file>`. The folder
+of the scenarios is an input, so scenarios can live outside the repository. The folder `lab/scenarios/` holds the
+first scenarios: one for each seeded defect (D1 and D2), one for full downtime and one for the healthy state. The
+settings come from flags (`--service-url`, `--project`, `--env-file`, `--compose-file`, `--record-file`,
+`--record-path`, `--wait-ms`, `--interval-ms`) or from `lab/.env` (`LAB_SERVICE_URL`, `LAB_PROJECT`,
+`LAB_COMPOSE_FILE`, `LAB_RECORD_FILE`, `LAB_WAIT_MS`, `LAB_INTERVAL_MS`). With no `--record-file`, the command reads
+the record from the oneknock container.
+
+A scenario is one JSON file with four fields: `name`, `answer` (`person` or `no-person`), `state` (`healthy`,
+`defect` or `downtime`) and `requests` (a list of `method`, `path` and an optional `body`). A file that does not
+hold this format stops the run with an error that names the file, and no result file is written.
+
+For each scenario, in the order of the file names, the command starts the lab service again from outside the
+container, sends the requests itself for as long as it waits (the lab service sends none), stops and starts the
+container for `downtime`, waits at most `--wait-ms` for the action of oneknock, and reads the record. The action is
+`knock` when the record holds a message with the level `knock` for the scenario, and `no-knock` otherwise.
+
+The result file is JSON. It holds each scenario with its known answer, its `action` and whether it is `right`, the
+count `falsePositives` (a knock for a scenario that needs no person) and the count `falseNegatives` (a scenario that
+needs a person and gets no knock). The command changes no number and prints both counts, also when they are above
+zero. The exit code is 0 when each scenario ran and 1 when one could not run. The field `agent` is `none`: a run
+with no agent that investigates ends each event at the time limit. The published result of the first version comes
+later, from runs with the agent and a model.
+
 ## How oneknock is built
 
 oneknock is built with [Charter](https://github.com/lyudmylan/charter).

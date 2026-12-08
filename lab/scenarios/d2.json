@@ -1,0 +1,6 @@
+{
+  "name": "d2-order-product-4-fails",
+  "answer": "person",
+  "state": "defect",
+  "requests": [{ "method": "POST", "path": "/orders", "body": { "product_id": 4, "quantity": 1 } }]
+}
