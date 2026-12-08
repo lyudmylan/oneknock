@@ -50,9 +50,11 @@ Each check proves one sentence of the goal or of the scope.
    command: `docker run --rm --entrypoint promtool -v "$PWD/on-call:/rules:ro" prom/prometheus:v3.5.0 check rules /rules/alert-rules.yml`
 7. The documents say that the rules work only for the names that they use, how a team replaces them, and that CPU burn, a hang and held memory get no rule (#21).
    test: `tests/on-call/alert-rules.test.ts::the documents say when the default rules work and which faults they do not cover`
-8. The alert of full downtime with `severity` `critical` gets a knock at once; the scenario `01-urgent-event-knock.json` of the product test shows an alert with `severity` `critical` at work, and its known answer stays.
+8. The alert of full downtime has `severity` `critical`, and the default configuration of the on-call use case takes `severity` with the value `critical` as urgent; the link between the rule and the knock is these two labels. The scenario `09-alertmanager-group.json` of the product test shows an alert with `severity` `critical` at work, and its known answer stays.
+   test: `tests/on-call/defaults.test.ts::the folder of the on-call use case holds the default configuration file`
    command: `node product-test/run.ts`
 9. The quality gate and the contract checks pass, with the documents changed.
+   command: `charter-gate quality --contract charter.toml`
    command: `charter-check all charter.toml`
 
 ## Manual checks
