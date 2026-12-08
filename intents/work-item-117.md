@@ -48,7 +48,8 @@ Each check proves one sentence of the goal or of the scope.
 7. The README and the documents say how to start the lab and what each part does.
    test: `tests/lab/documents.test.ts::the documents describe how to start the lab and what each part does`
 8. The compose file of the lab is valid and resolves to five services (needs Docker; the same file gives the config with the settings of the example env file).
-   command: `docker compose --env-file lab/example.env --file lab/compose.yaml config --quiet`
+   command: `sh -c 'ONEKNOCK_ENV_FILE=lab/example.env docker compose --env-file lab/example.env --file lab/compose.yaml config --quiet'`
+   (The installation file reads the settings file that `ONEKNOCK_ENV_FILE` names; a clean copy of the repository has no `lab/.env`, so the command names the example file.)
 9. The lab starts with no agent, each part is ready, and Alertmanager reaches oneknock; the check removes everything.
    command: `node lab/check.ts`
 10. The behaviour of oneknock does not change: the product test keeps the answers of its scenarios.

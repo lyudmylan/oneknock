@@ -36,5 +36,6 @@ No file under `src/` changes, and no file of the closed list.
 
 - `tests/lab/files.test.ts`: the six tests of checks 1 to 6.
 - `tests/lab/documents.test.ts`: the test of check 7.
-- Checks 8 and 9 (`docker compose ... config --quiet`, `node lab/check.ts`) need Docker; the checks of the
+- Checks 8 and 9 (`docker compose ... config --quiet`, `node lab/check.ts`) need Docker; a person ran checks 8, 9
+  and 10 with Docker and corrected the command of check 8, which needs the settings file named in `ONEKNOCK_ENV_FILE`; the checks of the
   code host run them. The existing product test (check 10) runs unchanged.
