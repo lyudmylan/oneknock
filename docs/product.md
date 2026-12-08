@@ -162,7 +162,12 @@ minutes. A second use case comes later.
   the MCP server, shows each one time, sends a test event and reads its judgement, and then hands over to the
   knowledge agent. It applies nothing, writes no token into a file and pushes nothing: the engineer reviews its
   result as a normal change.
-- The knowledge agent connects the stack of a team and writes the knowledge. It is not built yet.
+- The knowledge agent is a skill, the folder `skills/oneknock-knowledge/`. An engineer runs it in a coding
+  agent, inside the repository of the team. It reads the code, the configuration, the alert rules and the
+  documents of the operation, and writes one Markdown file for each service into the knowledge folder, in the
+  Open Knowledge Format, version 0.3. Each statement names its source, and a part with no source reads "not
+  found". The files carry the key `generated`; the engineer reviews them and adds `verified`. A second run
+  changes only the files that are out of date. It applies nothing and pushes nothing.
 
 The repository holds the first code of the core, an HTTP endpoint for events, steps and results that reads the format of
 Alertmanager, a store of events in memory or on PostgreSQL (with the setting `ONEKNOCK_DATABASE_URL`, the open events, their steps and the sessions of the agents survive a restart) and a recording channel today, and oneknock starts as one

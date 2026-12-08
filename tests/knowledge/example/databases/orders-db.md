@@ -1,6 +1,7 @@
 ---
 type: database
 title: Orders database
+generated: written by an agent from the repository of the team
 ---
 
 # Orders database

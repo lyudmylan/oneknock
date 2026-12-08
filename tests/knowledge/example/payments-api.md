@@ -2,6 +2,7 @@
 type: service
 title: Payments API
 tags: [payments]
+generated: written by an agent from the repository of the team
 ---
 
 # Payments API
