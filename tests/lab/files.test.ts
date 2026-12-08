@@ -86,6 +86,8 @@ test("alertmanager sends each alert to oneknock and to the agent", () => {
   for (const name of ["lab/compose.yaml", "lab/alertmanager.yml", "lab/prometheus.yml"]) {
     expect(read(name)).not.toMatch(/(?:Bearer|token)[:= ]+[A-Za-z0-9]{16,}/);
   }
+  // Only the file form of the credentials is allowed in the Alertmanager file.
+  expect(read("lab/alertmanager.yml")).not.toMatch(/^\s*credentials:/m);
   // Each variable of the lab file is in the example, with a comment on the line before it.
   for (const found of read("lab/compose.yaml").matchAll(/\$\{(LAB_\w+)/g)) {
     expect(example).toMatch(new RegExp(`^#.*\\n${found[1]}=`, "m"));

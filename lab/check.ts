@@ -77,11 +77,15 @@ async function status(url: string): Promise<number> {
 function healths(): Record<string, string> {
   const text = compose(["ps", "--all", "--format", "json"]);
   const found: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    if (line.trim() === "") {
-      continue;
-    }
-    const row = JSON.parse(line) as { Service: string; Health?: string; State: string };
+  type Row = { Service: string; Health?: string; State: string };
+  // Newer Compose releases print one object for each line, older ones print one array.
+  const rows: Row[] = text.trim().startsWith("[")
+    ? (JSON.parse(text) as Row[])
+    : text
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => JSON.parse(line) as Row);
+  for (const row of rows) {
     found[row.Service] = row.Health && row.Health !== "" ? row.Health : row.State;
   }
   return found;
