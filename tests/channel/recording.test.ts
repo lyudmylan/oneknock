@@ -69,7 +69,13 @@ test("a write whose signal is aborted adds no line", async () => {
     const channel = new RecordingChannel(path);
     await expect(channel.send(message, AbortSignal.abort(new Error("stopped")))).rejects.toThrow("stopped");
     expect(await readMessages(path)).toEqual([]);
-    // A first try whose open waits past the time limit lands after the second try: it writes no second line.
+    // A signal aborted while the open waits passes the check before the open; the check after the open stops the write.
+    const controller = new AbortController();
+    const pending = channel.send(message, controller.signal);
+    controller.abort(new Error("stopped during the open"));
+    await expect(pending).rejects.toThrow("stopped during the open");
+    expect(await readMessages(path)).toEqual([]);
+    // A first try that reaches the channel after the time limit of its write lands after the second try: it writes no second line.
     let opens = 0;
     const slowFirst: Channel = {
       async send(sent: Message, signal?: AbortSignal): Promise<ChannelAnswer> {

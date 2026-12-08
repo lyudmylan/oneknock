@@ -50,7 +50,7 @@ Dropped, each with its reason:
 
 ## Acceptance checks
 
-Each check proves one corrected point of the list. A dropped point has its reason in the scope and in the change request, and no check.
+Each automatic check proves one corrected point of the list. The manual check 16 proves that each point of the list is corrected or dropped with a reason.
 
 ## Automatic checks
 
@@ -91,4 +91,4 @@ Each check proves one corrected point of the list. A dropped point has its reaso
 
 ## Manual checks
 
-None.
+16. Each of the 23 points of the list of the issue is corrected, or the change request has a line `Dropped finding: <reason>` for it; then the leader ticks the list of the issue. who: the leader. Not automatic: the text of a change request and the boxes of the issue are not files of the repository.

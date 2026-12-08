@@ -656,7 +656,8 @@ test("a new day starts a new sum, so the model is called again", async () => {
 
 // intents/work-item-122.md, check 4; intents/work-item-102.md, check 7
 test("the cost limit has no effect without a model", async () => {
-  // A configuration with a cost limit and no model gives no model setting, as `src/main.ts` builds it.
+  // A configuration with a cost limit and no model gives no model setting, as `src/main.ts` builds it. The limit is
+  // carried only by the model setting, so without a model it never reaches the judgement; the sum of 100 is not read.
   const configuration = parseConfiguration({ costLimitPerDay: 0.01 });
   expect(configuration.costLimitPerDay).toBe(0.01);
   expect(configuration.model).toBeUndefined();

@@ -1,6 +1,6 @@
 # Plan: each small point of the milestone is corrected or dropped with a reason (#122)
 
-Intent: `intents/work-item-122.md`, checks 1 to 15.
+Intent: `intents/work-item-122.md`, checks 1 to 15; manual check 16 is for the leader.
 
 ## Steps
 
