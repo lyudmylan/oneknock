@@ -13,12 +13,18 @@ export class RecordingChannel implements Channel {
     this.path = path;
   }
 
-  /** Appends the message to the file as one line of JSON, and answers "accepted" after the append. */
-  async send(message: Message): Promise<ChannelAnswer> {
+  /**
+   * Appends the message to the file as one line of JSON, and answers "accepted" after the append. When the
+   * signal is aborted before the write, it writes no line and throws the reason of the abort.
+   */
+  async send(message: Message, signal?: AbortSignal): Promise<ChannelAnswer> {
+    signal?.throwIfAborted();
     // The open does not block: a named pipe with no reader fails at once with an error and holds no thread of
     // the process, so the process can end at its stop. A regular file opens as it did with `appendFile`.
     const file = await open(this.path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NONBLOCK, 0o666);
     try {
+      // The open can wait; a write whose caller stopped waiting meanwhile must not add a second line.
+      signal?.throwIfAborted();
       await file.writeFile(`${JSON.stringify(message)}\n`, "utf8");
     } finally {
       await file.close();

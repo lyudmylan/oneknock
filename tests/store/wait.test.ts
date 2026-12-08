@@ -37,6 +37,25 @@ test("the wait ends after its limit with an error that holds no address", async 
   expect(Date.now() - started).toBeGreaterThanOrEqual(250);
 });
 
+// intents/work-item-122.md, scope for #136: the wait of the start tries again after a wait for the lock of the
+// migrations that passed its limit. `connectPostgres` throws its own error with the code 55P03 at the end.
+test("the wait tries again after the error of a lock wait over its limit", async () => {
+  const pool = { name: "pool" } as unknown as Pool;
+  let tries = 0;
+  const got = await connectPostgresWithWait("postgres://x@db/x", 5000, {
+    pauseMs: 5,
+    connect: async () => {
+      tries += 1;
+      if (tries === 1) {
+        throw new Error("ONEKNOCK_DATABASE_URL: the database is not reachable or its tables cannot be made (55P03)");
+      }
+      return pool;
+    },
+  });
+  expect(got).toBe(pool);
+  expect(tries).toBe(2);
+});
+
 test("the limit 0 gives one try only", async () => {
   let tries = 0;
   await expect(

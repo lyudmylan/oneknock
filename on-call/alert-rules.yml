@@ -7,6 +7,9 @@
 # Prometheus.
 # A fault that changes no measurement gets no rule: CPU burn, a hang, and held memory (only a peak in
 # process_max_rss_bytes). Such a fault is a danger that no alert rule covers (#21).
+# No rule has a clause `for`: one evaluation that holds fires the alert. An event reaches oneknock at the first
+# evaluation, and oneknock (its rules, the model and the threshold) decides whether a person is needed; a wait
+# here would only delay the knock of a real fault.
 groups:
   - name: oneknock-defaults
     rules:

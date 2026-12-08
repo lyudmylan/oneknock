@@ -23,10 +23,12 @@ export type ChannelAnswer = "accepted" | "failed";
 
 /**
  * A channel takes a message from the core and delivers it. It answers "accepted" or "failed". The core
- * counts a write that throws as "failed", so a channel need not catch its own errors.
+ * counts a write that throws as "failed", so a channel need not catch its own errors. The optional `signal`
+ * is aborted when the caller no longer waits for the write; a channel that can stop its write stops it then,
+ * and a channel that ignores the signal keeps working.
  */
 export interface Channel {
-  send(message: Message): Promise<ChannelAnswer>;
+  send(message: Message, signal?: AbortSignal): Promise<ChannelAnswer>;
 }
 
 /** Sends a message and throws when the answer is "failed", so the core has one path for a failure. */

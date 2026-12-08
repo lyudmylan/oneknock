@@ -1,7 +1,9 @@
 // The configuration file. intents/work-item-98.md, checks 1 to 3.
+import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { expect, test } from "vitest";
 
@@ -473,5 +475,27 @@ test("the model of the kind jev is checked by its options", async () => {
   ];
   for (const [field, model] of wrong) {
     expect(await message(model), field).toContain(field);
+  }
+});
+
+// intents/work-item-122.md, check 2
+test("the default file is found from another working directory", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-cwd-"));
+  try {
+    const module = pathToFileURL(join(import.meta.dirname, "..", "src", "configuration.ts")).href;
+    const script = [
+      `const { readConfiguration } = await import(${JSON.stringify(module)});`,
+      "const configuration = readConfiguration(undefined);",
+      "console.log(JSON.stringify({ rules: configuration.rules, timeLimitSeconds: configuration.timeLimitSeconds }));",
+    ].join("\n");
+    // The working directory is outside the repository and holds no folder on-call.
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: folder, encoding: "utf8", timeout: 20000 });
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    const read = JSON.parse(child.stdout) as { rules: unknown[]; timeLimitSeconds: number };
+    expect(read.rules).toEqual(defaultFile().rules);
+    expect(read.timeLimitSeconds).toBe(600);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 });

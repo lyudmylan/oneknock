@@ -27,13 +27,20 @@ const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTim
 /** One write with a time limit: "accepted", "failed", or the error that is the reason of the failure. */
 async function tryOnce(channel: Channel, message: Message, timeLimitMs: number): Promise<ChannelAnswer | Error> {
   let timer: NodeJS.Timeout | undefined;
+  // Each try has its own signal, so the abort of one try never reaches the next one.
+  const controller = new AbortController();
   const limit = new Promise<Error>((resolve) => {
-    timer = setTimeout(() => resolve(new Error(`the write passed its time limit of ${timeLimitMs} ms`)), timeLimitMs);
+    timer = setTimeout(() => {
+      const error = new Error(`the write passed its time limit of ${timeLimitMs} ms`);
+      // The signal tells the channel to stop the write, so a dropped write that lands late adds no second copy.
+      controller.abort(error);
+      resolve(error);
+    }, timeLimitMs);
   });
   // A write that is still open at the limit is dropped; its late answer, or its late error, is ignored.
   const write = (async (): Promise<ChannelAnswer | Error> => {
     try {
-      return await channel.send(message);
+      return await channel.send(message, controller.signal);
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error));
     }

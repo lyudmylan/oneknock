@@ -186,7 +186,8 @@ test("each failed try gives one line", async () => {
 });
 
 test("a dropped write that lands late starts no try and the next try is its own write", async () => {
-  // intents/work-item-103.md, check 5. A dropped write is not cancelled: its late effect is outside the wrapper.
+  // intents/work-item-103.md, check 5. A channel that ignores the signal still lands late: its late effect is
+  // outside the wrapper, and the wrapper starts no try for it.
   const landed: string[] = [];
   const releases: (() => void)[] = [];
   const inner: Channel = {
@@ -206,4 +207,25 @@ test("a dropped write that lands late starts no try and the next try is its own 
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(releases).toHaveLength(2);
   expect(landed).toHaveLength(2);
+});
+
+// intents/work-item-122.md, check 5
+test("the signal of a write is aborted at its time limit", async () => {
+  const signals: AbortSignal[] = [];
+  const inner: Channel = {
+    send(_sent: Message, signal?: AbortSignal): Promise<ChannelAnswer> {
+      if (signal !== undefined) signals.push(signal);
+      // The second try answers at once; the first never ends.
+      return signals.length === 2 ? Promise.resolve("accepted") : new Promise<ChannelAnswer>(() => undefined);
+    },
+  };
+  const { channel, lines } = wrap(inner, { tries: 2, timeLimitMs: 20 });
+  expect(await channel.send(message)).toBe("accepted");
+  expect(signals).toHaveLength(2);
+  // Each try has its own signal: the first is aborted with the reason of the limit, the second is not.
+  expect(signals[0]).not.toBe(signals[1]);
+  expect(signals[0]?.aborted).toBe(true);
+  expect(String(signals[0]?.reason)).toContain("time limit");
+  expect(signals[1]?.aborted).toBe(false);
+  expect(lines).toHaveLength(1);
 });

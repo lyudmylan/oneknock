@@ -76,7 +76,11 @@ test("the documents name the default file of the on-call use case", () => {
     expect(row).toBeDefined();
     expect(row).toContain(file);
   }
-  const paragraph = architecture.split(/\n\s*\n/).find((block) => block.includes("is a set of defaults for them"));
+  // The paragraph about use cases: a block that is no table row and names both a use case and the default file,
+  // so a reword of the paragraph keeps the test green. intents/work-item-122.md, check 1
+  const paragraph = architecture
+    .split(/\n\s*\n/)
+    .find((block) => !block.trimStart().startsWith("|") && /use case/.test(block.replace(/\s+/g, " ")) && block.includes(file));
   expect(paragraph).toBeDefined();
   expect(paragraph).toContain(file);
   expect(readFileSync(join(root, "docs", "product.md"), "utf8")).toContain(file);

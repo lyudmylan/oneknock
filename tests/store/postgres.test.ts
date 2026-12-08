@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, expect, test } from "vitest";
+import pg from "pg";
 
 import { connectPostgres, FIRST_TEAM, migrate, PostgresEventStore, type Pool } from "../../src/store/postgres.ts";
 import { hashToken, PostgresTokenStore } from "../../src/store/token-store.ts";
@@ -183,3 +184,28 @@ test("a stored token is valid after a restart", async () => {
   const raw = await (await open(first.url)).pool.query("SELECT * FROM tokens");
   expect(JSON.stringify(raw.rows)).not.toContain(token);
 });
+
+// intents/work-item-122.md, check 8
+test("a migration that waits for the lock of another client ends at its limit", async () => {
+  const { url } = await open();
+  // One connection only, so the later query runs on the connection of the migration.
+  const pool = new pg.Pool({ connectionString: url, max: 1 });
+  pools.push(pool);
+  const other = new pg.Client({ connectionString: url });
+  await other.connect();
+  try {
+    // The key of the lock of the migrations in src/store/postgres.ts.
+    await other.query("SELECT pg_advisory_lock(6035001)");
+    const started = Date.now();
+    const error: unknown = await migrate(pool, undefined, 200).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as { code?: string }).code).toBe("55P03");
+    expect(Date.now() - started).toBeLessThan(5000);
+    await other.query("SELECT pg_advisory_unlock(6035001)");
+    await migrate(pool, undefined, 200);
+    const shown = await pool.query<{ lock_timeout: string }>("SHOW lock_timeout");
+    expect(shown.rows[0]?.lock_timeout).toBe("0");
+  } finally {
+    await other.end();
+  }
+}, 20_000);

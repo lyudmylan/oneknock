@@ -208,3 +208,20 @@ test("the tries and the time limit of the earlier work item apply to the push", 
   expect(await wrap(silent.address, 50).send(knock)).toBe("failed");
   expect(silent.received).toHaveLength(3);
 });
+
+// intents/work-item-122.md, check 6
+test("an aborted signal ends the push", async () => {
+  // A server that takes the request and never answers.
+  const silent = await serve(() => undefined);
+  const controller = new AbortController();
+  const started = Date.now();
+  const answer = channelFor(silent.address).send(knock, controller.signal);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  controller.abort(new Error("the write passed its time limit"));
+  expect(await answer).toBe("failed");
+  expect(Date.now() - started).toBeLessThan(2000);
+  // A signal that is aborted before the push sends no request.
+  const before = await serve(ok);
+  expect(await channelFor(before.address).send(knock, AbortSignal.abort())).toBe("failed");
+  expect(before.received).toHaveLength(0);
+});

@@ -131,8 +131,8 @@ export class BarkChannel implements Channel {
     this.options = options;
   }
 
-  /** "accepted" for a status 2xx; "failed" for each other status and for a network error. */
-  async send(message: Message): Promise<ChannelAnswer> {
+  /** "accepted" for a status 2xx; "failed" for each other status, for a network error and for an aborted signal. */
+  async send(message: Message, signal?: AbortSignal): Promise<ChannelAnswer> {
     const iv = newIv();
     const ciphertext = encrypt(JSON.stringify(buildPlain(message)), this.options.key, iv);
     const url = `${this.options.server.replace(/\/+$/, "")}/push`;
@@ -140,6 +140,8 @@ export class BarkChannel implements Channel {
     try {
       response = await fetch(url, {
         method: "POST",
+        // An aborted signal ends the request, so a push that passed its time limit is not delivered late.
+        ...(signal === undefined ? {} : { signal }),
         headers: { "content-type": "application/json; charset=utf-8" },
         body: JSON.stringify({ device_key: this.options.deviceKey, ciphertext, iv }),
       });
