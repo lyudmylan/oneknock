@@ -203,6 +203,24 @@ the tokens are not built; to end a token, remove its row from the database.
 A way to connect through standard input and output, and a login with OAuth,
 are not built.
 
+## Set up a team with the setup agent
+
+The setup agent is a skill: the folder [`skills/oneknock-setup/`](skills/oneknock-setup/) with its `SKILL.md`. It
+writes the configuration that connects Alertmanager and an agent on Claude Code to oneknock. To get it, copy the
+folder into `.claude/skills/` of the repository of your team, or name the folder to your coding agent. Then run
+it one time in the coding agent, inside that repository. For its first call it needs a token of the setting, one
+of the tokens in `ONEKNOCK_TOKENS`: set it as `ONEKNOCK_TOKEN` in the environment of the coding agent, and connect
+the MCP server as in the section above.
+
+The skill asks for the address of oneknock, the label that marks an urgent alert, the time limit, the model and
+the channel, and each question has a default. It writes three files: `oneknock.json` (a copy of the defaults with
+your values), `alertmanager-oneknock.yml` (a webhook receiver for the configuration of Alertmanager, with the
+token read from a file) and `claude-code-hooks.json` (the four hooks for `.claude/settings.json`). It calls
+`create_token` for the detector and for the agent and shows each token one time, sends a test event and reads its
+judgement. It applies nothing, writes no token into a file and pushes nothing: you review its files as a normal
+change and apply them yourself. A detector other than Alertmanager and an agent that is not built on Claude Code
+are not covered.
+
 ## Replay the record with the rules of today
 
 Change a rule or the threshold in your configuration file, and see what each judgement of the record gives now.
