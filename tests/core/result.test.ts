@@ -5,7 +5,8 @@ import type { Channel, Message } from "../../src/core/channel.ts";
 import type { Model, ModelOutput, ModelSetting } from "../../src/core/model.ts";
 import type { Event } from "../../src/core/event.ts";
 import { judgeEvent } from "../../src/core/judge.ts";
-import { costLimitRule, judgeResult, type Result } from "../../src/core/result.ts";
+import { costLimitRule, judgeResult, NO_MODEL_RULE, type Result } from "../../src/core/result.ts";
+import { parseConfiguration } from "../../src/configuration.ts";
 import type { Rule } from "../../src/core/rule.ts";
 import { judgeTimeLimit, TIME_LIMIT_RULE } from "../../src/core/time-limit.ts";
 import { MemoryCostSum } from "../../src/cost/memory.ts";
@@ -651,4 +652,20 @@ test("a new day starts a new sum, so the model is called again", async () => {
   expect(recorder.calls).toBe(1);
   await judgeMany(recorder.setting(1), 1, sum, { now: new Date("2026-11-21T00:00:00Z") });
   expect(recorder.calls).toBe(2);
+});
+
+// intents/work-item-122.md, check 4; intents/work-item-102.md, check 7
+test("the cost limit has no effect without a model", async () => {
+  // A configuration with a cost limit and no model gives no model setting, as `src/main.ts` builds it.
+  const configuration = parseConfiguration({ costLimitPerDay: 0.01 });
+  expect(configuration.costLimitPerDay).toBe(0.01);
+  expect(configuration.model).toBeUndefined();
+  const sum = new MemoryCostSum();
+  await sum.add("2026-11-20", 100);
+  const channel = listChannel();
+  const store = new MemoryEventStore();
+  await judgeEvent(event(), [urgentGetsKnock], channel, store, T);
+  await judgeResult(result(), channel, store, configuration.model, { sum, now: DAY });
+  expect(channel.messages.map((message) => message.rule)).toEqual([NO_MODEL_RULE]);
+  expect(channel.messages[0]?.rule).not.toContain("limit of the cost");
 });

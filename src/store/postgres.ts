@@ -18,6 +18,9 @@ const MIGRATION_LOCK = 6_035_001;
 
 // The wait for a connection: a host that does not answer must not hold the start for good.
 const CONNECT_TIMEOUT_MS = 10_000;
+// The wait for the lock of the migrations has the same limit: a process that holds the lock must not hold the
+// start for good. A wait over it fails with the code 55P03 of PostgreSQL.
+const MIGRATION_LOCK_TIMEOUT_MS = CONNECT_TIMEOUT_MS;
 
 /** A pool of connections to the database. */
 export type Pool = pg.Pool;
@@ -75,12 +78,34 @@ export async function connectPostgresReadOnly(url: string, connectTimeoutMs: num
   }
 }
 
-/** Runs the SQL files of the folder in the order of their names, each one once. Two processes at one time are safe. */
-export async function migrate(pool: Pool, folder: string = MIGRATIONS_FOLDER): Promise<void> {
+/**
+ * Runs the SQL files of the folder in the order of their names, each one once. Two processes at one time are safe.
+ * The wait for the lock ends at `lockTimeoutMs` with the code 55P03 of PostgreSQL.
+ */
+export async function migrate(
+  pool: Pool,
+  folder: string = MIGRATIONS_FOLDER,
+  lockTimeoutMs: number = MIGRATION_LOCK_TIMEOUT_MS,
+): Promise<void> {
   const files = (await readdir(folder)).filter((name) => name.endsWith(".sql")).sort();
+  // A whole number of milliseconds, at least 1: the value 0 would turn the limit off.
+  const limit = Math.max(1, Math.floor(lockTimeoutMs));
   const client = await pool.connect();
+  let broken: unknown;
   try {
-    await client.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK]);
+    // `SET` takes no parameter; the value is a number that this function made.
+    await client.query(`SET lock_timeout = ${limit}`);
+    try {
+      await client.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK]);
+    } finally {
+      // The limit is for the wait of the lock only: the migrations and each later query of the pool run without it.
+      try {
+        await client.query("RESET lock_timeout");
+      } catch (error) {
+        broken = error;
+      }
+    }
+    if (broken !== undefined) throw broken;
     try {
       await client.query(
         "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, ran_at timestamptz NOT NULL DEFAULT now())",
@@ -105,7 +130,8 @@ export async function migrate(pool: Pool, folder: string = MIGRATIONS_FOLDER): P
       await client.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK]);
     }
   } finally {
-    client.release();
+    // A connection whose reset failed leaves the pool, so no later query gets its limit.
+    client.release(broken instanceof Error ? broken : undefined);
   }
 }
 

@@ -263,6 +263,33 @@ test("oneknock does not start with a configuration file that is missing or wrong
   }
 });
 
+// intents/work-item-122.md, check 3; intents/work-item-102.md, check 7
+test("oneknock does not start with a wrong cost limit", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));
+  try {
+    for (const limit of [0, -1, "5"]) {
+      const file = join(folder, "cost.json");
+      await writeFile(file, JSON.stringify({ costLimitPerDay: limit }), "utf8");
+      const result = spawnSync("node", ["src/main.ts"], {
+        cwd: root,
+        env: {
+          ...process.env,
+          ONEKNOCK_RECORD_FILE: join(folder, "messages.jsonl"),
+          ONEKNOCK_TOKENS: TOKEN,
+          ONEKNOCK_CONFIG_FILE: file,
+        },
+        encoding: "utf8",
+        timeout: SPAWN_TIMEOUT_MS,
+      });
+      expect(result.status, String(limit)).toBe(1);
+      expect(result.stderr, String(limit)).toContain("costLimitPerDay");
+      expect(result.stdout + result.stderr).not.toContain(TOKEN);
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 // intents/work-item-103.md, check 10
 test("the process ends at its stop while a write blocks on a named pipe", async () => {
   const folder = await mkdtemp(join(tmpdir(), "oneknock-process-"));

@@ -114,3 +114,14 @@ test("the documents say when the default rules work and which faults they do not
     expect(text, name).toContain("#21");
   }
 });
+
+// intents/work-item-122.md, check 13
+test("no rule has a for clause and the documents state the choice", () => {
+  const text = read("on-call/alert-rules.yml");
+  const code = text.replace(/^\s*#.*$/gm, "");
+  expect(code).not.toMatch(/^\s*for:/m);
+  expect(text).toMatch(/^# No rule has a clause `for`/m);
+  const row = read("docs/architecture.md").split("\n").find((line) => line.startsWith("| Use case |")) ?? "";
+  expect(row).toContain("Choice: no rule has a clause `for`, so one evaluation that holds fires the alert.");
+  expect(row).toMatch(/Reason: an event reaches oneknock at the first evaluation/);
+});

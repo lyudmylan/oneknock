@@ -16,6 +16,27 @@ function codeBlocks(text: string, language: string): string[] {
   return [...text.matchAll(new RegExp("```" + language + "\\n([\\s\\S]*?)```", "g"))].map((match) => match[1] ?? "");
 }
 
+/** Each value that stands where a token goes: after `Bearer`, after `credentials:`, and in an assignment of `ONEKNOCK_TOKEN`. */
+function tokenPlaces(text: string): string[] {
+  const patterns = [
+    /Bearer[ \t]+([^\s"'`]+)/g,
+    /\bcredentials:[ \t]*["']?([^\s"'`]+)/g,
+    /\bONEKNOCK_TOKEN["']?[ \t]*[=:][ \t]*["']?([^\s"'`,}]+)/g,
+  ];
+  return patterns.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => match[1] ?? ""));
+}
+
+/** The values of the places of a token that are neither the variable nor a placeholder in angle brackets. */
+function literalTokens(text: string): string[] {
+  return tokenPlaces(text).filter((value) => !/^(\$ONEKNOCK_TOKEN|\$\{ONEKNOCK_TOKEN\}|<[^>]+>)$/.test(value));
+}
+
+/** The cells of the row of the table of step 1 for a value. */
+function tableRow(value: string): string[] {
+  const row = skill.split("\n").find((line) => line.startsWith(`| ${value} |`)) ?? "";
+  return row.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "");
+}
+
 test("the skill has a name, a description and asks for the values of the team", () => {
   const match = /^---\n([\s\S]*?)\n---\n/.exec(skill);
   expect(match).not.toBeNull();
@@ -84,10 +105,23 @@ test("the skill applies nothing and keeps no token in a file", () => {
   ]) {
     expect(text, sentence).toContain(sentence);
   }
-  // No literal token: each Bearer value is a variable or a placeholder, and no long secret-like string stands in a block.
-  for (const match of skill.matchAll(/Bearer[ \t]+(\S+)/g)) {
-    expect(match[1] ?? "").toMatch(/^(\$ONEKNOCK_TOKEN|<[^>]+>)/);
+  // No literal token, short or long: each place of a token holds the variable or a placeholder.
+  // intents/work-item-122.md, check 9
+  expect(tokenPlaces(skill).length).toBeGreaterThan(0);
+  expect(literalTokens(skill)).toEqual([]);
+  // The check finds a short literal token in each place.
+  for (const line of [
+    'Authorization: Bearer abc123"',
+    "credentials: abc123",
+    "ONEKNOCK_TOKEN=abc123",
+    'export ONEKNOCK_TOKEN="abc123"',
+    '"ONEKNOCK_TOKEN": "abc123"',
+    "Bearer $ONEKNOCK_TOKENX",
+  ]) {
+    expect(literalTokens(line), line).toHaveLength(1);
   }
+  // Alertmanager reads the token from a file only.
+  expect(skill).not.toMatch(/^\s*credentials:/m);
   expect(skill).not.toMatch(/\b[A-Za-z0-9_-]{32,}\b/);
 });
 
@@ -115,4 +149,69 @@ test("the skill hands over to the knowledge agent and stops when it is absent", 
   // It is the last step, before the result.
   expect(skill.indexOf("## Step 6")).toBeGreaterThan(skill.indexOf("## Step 5"));
   expect(skill.indexOf("## Step 6")).toBeLessThan(skill.indexOf("## The result"));
+});
+
+// intents/work-item-122.md, check 10
+test("the defaults of the table equal the default configuration file", () => {
+  const file = JSON.parse(readFileSync(join(root, "on-call", "configuration.json"), "utf8")) as {
+    timeLimitSeconds: number;
+    formats: { alertmanager: { options: { urgentLabel: string; urgentValue: string } } };
+  };
+  const { urgentLabel, urgentValue } = file.formats.alertmanager.options;
+  const label = tableRow("urgent label")[2] ?? "";
+  expect([...label.matchAll(/`([^`]+)`/g)].map((match) => match[1])).toEqual([urgentLabel, urgentValue]);
+  expect(label).toMatch(new RegExp(`^\`${urgentLabel}\` with the value \`${urgentValue}\`$`));
+  const limit = tableRow("time limit")[2] ?? "";
+  expect(limit).toBe(`\`${file.timeLimitSeconds}\` (\`timeLimitSeconds\`)`);
+});
+
+// intents/work-item-122.md, check 11
+test("the option keys of step 2 pass the check of the configuration", () => {
+  const step = skill.split(/^## /m).find((part) => part.startsWith("Step 2")) ?? "";
+  // The defaults in brackets name addresses, not keys.
+  const text = step.replace(/\s+/g, " ").replace(/ \([^)]*\)/g, "");
+  /** The keys that step 2 names for a kind: the names in backticks after "`<kind>` takes", up to ", and no" or ";". */
+  const keys = (kind: string): string[] => {
+    const found = new RegExp(`\`${kind}\` takes ([^;.]*?)(?:, and no [^;.]*)?(?:;|\\. )`).exec(text);
+    expect(found, kind).not.toBeNull();
+    const part = found?.[1] ?? "";
+    return [...part.matchAll(/`([A-Za-z]+)`/g)].map((match) => match[1] ?? "");
+  };
+  const example = JSON.parse(readFileSync(join(folder, "example-configuration.json"), "utf8")) as {
+    model: { options: Record<string, unknown> } & Record<string, unknown>;
+  } & Record<string, unknown>;
+  // A value for each key the example lacks; the others come from the example.
+  const values: Record<string, unknown> = {
+    ...example.model.options,
+    url: "https://jev.example.test/v1/systemone",
+  };
+  const withModel = (kind: string, names: string[]): unknown => ({
+    ...example,
+    model: { ...example.model, kind, options: Object.fromEntries(names.map((name) => [name, values[name]])) },
+  });
+  const servers: Record<string, string> = { ntfy: "https://ntfy.sh", bark: "https://api.day.app" };
+  const withChannel = (kind: string, names: string[]): unknown => ({
+    ...example,
+    channel: { kind, ...Object.fromEntries(names.map((name) => [name, servers[kind] ?? "https://example.test"])) },
+  });
+  const named: Record<string, string[]> = {};
+  for (const kind of ["claude", "jev", "ntfy", "bark", "recording"]) {
+    named[kind] = keys(kind);
+  }
+  expect(named["claude"]).toEqual(["model", "inputPricePerMillion", "outputPricePerMillion"]);
+  expect(named["jev"]).toEqual(["model", "url", "inputPricePerMillion"]);
+  expect(named["ntfy"]).toEqual(["server"]);
+  expect(named["bark"]).toEqual(["server"]);
+  expect(named["recording"]).toEqual([]);
+  for (const kind of ["claude", "jev"]) {
+    expect(parseConfiguration(withModel(kind, named[kind] ?? [])).modelKind, kind).toBe(kind);
+  }
+  for (const kind of ["ntfy", "bark", "recording"]) {
+    expect(parseConfiguration(withChannel(kind, named[kind] ?? [])).channel.kind, kind).toBe(kind);
+  }
+  // A key of the other kind fails.
+  expect(() => parseConfiguration(withModel("jev", [...(named["jev"] ?? []), "outputPricePerMillion"]))).toThrow(
+    "outputPricePerMillion",
+  );
+  expect(() => parseConfiguration(withChannel("recording", ["server"]))).toThrow("server");
 });

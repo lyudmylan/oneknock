@@ -65,3 +65,13 @@ test("the skill is outside the core and holds no secret", () => {
   expect(skill).not.toMatch(/\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{16,}|xox[a-z]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/);
   expect(skill).not.toMatch(/(?:postgres|mysql|mongodb):\/\/\S+:\S+@/);
 });
+
+// intents/work-item-122.md, check 12
+test("the skill changes on a second run only what is out of date", () => {
+  const step = skill.split(/^## /m).find((part) => part.startsWith("Step 5: a second run")) ?? "";
+  expect(step).not.toBe("");
+  const text = step.replace(/\s+/g, " ");
+  expect(text).toContain("When files already exist, read them first.");
+  expect(text).toContain("Change only the files whose sources changed, add the files of new services");
+  expect(text).toContain("keep each other file byte for byte");
+});

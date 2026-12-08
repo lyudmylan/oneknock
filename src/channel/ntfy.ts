@@ -39,8 +39,8 @@ export class NtfyChannel implements Channel {
     this.options = options;
   }
 
-  /** "accepted" for a status 2xx; "failed" for each other status and for a network error. */
-  async send(message: Message): Promise<ChannelAnswer> {
+  /** "accepted" for a status 2xx; "failed" for each other status, for a network error and for an aborted signal. */
+  async send(message: Message, signal?: AbortSignal): Promise<ChannelAnswer> {
     const headers: Record<string, string> = { "content-type": "application/json; charset=utf-8" };
     if (this.options.token !== undefined && this.options.token !== "") {
       headers["authorization"] = `Bearer ${this.options.token}`;
@@ -49,6 +49,8 @@ export class NtfyChannel implements Channel {
     try {
       response = await fetch(`${this.options.server.replace(/\/+$/, "")}/`, {
         method: "POST",
+        // An aborted signal ends the request, so a push that passed its time limit is not delivered late.
+        ...(signal === undefined ? {} : { signal }),
         // A redirect is not followed: it would turn the POST into a GET and could answer 200 with no push.
         redirect: "manual",
         headers,
