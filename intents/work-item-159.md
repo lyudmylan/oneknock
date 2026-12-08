@@ -41,6 +41,6 @@ The automatic checks show that the reasons of the dropped points hold in the rep
 
 ## Manual checks
 
-6. Each of the two points of the list of the issue has a line `Dropped finding: <reason>` in the change request; then the leader ticks the list of the issue. who: the leader. Not automatic: the text of a change request and the boxes of the issue are not files of the repository.
-7. The job `product` of the code host is green on the change request, so the three scenarios that need Docker pass there. who: the person who approves the change request. Not automatic: a run with no network cannot read the result of a job of the code host, and the sandbox of a run has no Docker.
+6. Each of the two points of the list of the issue has a line `Dropped finding: <reason>` in the change request; the agent drafts the lines, an agent that is not the author reviews them, and the leader confirms them and then ticks the list of the issue. who: the leader. Not automatic: the text of a change request and the boxes of the issue are not files of the repository.
+7. The job `product` of the code host is green on the change request, so the three scenarios that need Docker, `29-restart-keeps-the-steps.json`, `30-judgement-record-holds-the-model-row.json` and `31-rejected-call-is-recorded.json`, pass there. who: the person who approves the change request. Not automatic: a run with no network cannot read the result of a job of the code host, and the sandbox of a run has no Docker.
 8. The leader confirms the choice of no clause `for` in the alert rules, or opens a new work item to change it. who: the leader. Not automatic: it is a decision of the product, which a run with no person does not make.

@@ -7,7 +7,7 @@ Intent: `intents/work-item-159.md`, checks 1 to 5; manual checks 6 to 8 are for 
 1. Read the two points of the issue against the repository. Neither names a fault of a file: the first asks the approver to read the job `product` of the code host, the second asks the leader to decide. Both are dropped with the reasons of the intent; no file of the code, of the tests or of the documents changes.
 2. Confirm that the reasons hold: the tests named by checks 1 to 3 exist and pass, and the product test passes for each scenario where Docker is present, or fails only for the scenarios with `database: true` with an error of `docker run` in a sandbox with no Docker.
 3. Run `pnpm typecheck`, `pnpm test` and `node product-test/run.ts`.
-4. Write `.charter-run/change-request.md` with one line `Dropped finding: <reason>` for each point, the line `No document change: <reason>`, and the section for the leader.
+4. Write `.charter-run/change-request.md` with one line `Dropped finding: <reason>` for each point, the line `No document change: <reason>`, and the section for the leader. These lines are drafts of the agent: an agent that is not the author reviews them, and the leader confirms them before ticking the list of the issue (intent, check 6).
 
 ## Files
 
