@@ -50,9 +50,11 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/setup-agent/skill.test.ts::the lines for Alertmanager name the address and the place of the token`
 7. The README, `docs/architecture.md` and `docs/product.md` say how an engineer gets and runs the skill. The text checks of the contract look only for forbidden text, so this test checks the content.
    test: `tests/setup-agent/documents.test.ts::the documents say how an engineer gets and runs the skill`
-8. The quality checks pass, the contract checks pass, and the product test still passes with its existing scenarios.
+8. The skill ends with a step that hands over to the knowledge agent and says that, when the knowledge agent is not present, it tells the engineer and stops.
+   test: `tests/setup-agent/skill.test.ts::the skill hands over to the knowledge agent and stops when it is absent`
+9. The quality checks pass, the contract checks pass, and the product test still passes with its existing scenarios.
    command: `pnpm typecheck && pnpm test && node product-test/run.ts && charter-check all charter.toml`
 
 ## Manual checks
 
-9. The engineer who runs the lab runs the skill one time in the lab, with a real coding agent, and reads its result: the three files, the token shown one time, the test event and its judgement, and that nothing was applied. who: the engineer who runs the lab. Not automatic: a skill works with a model, and its answers change from run to run.
+10. The engineer who runs the lab runs the skill one time in the lab, with a real coding agent, and reads its result: the three files, the token shown one time, the test event and its judgement, the hand-over to the knowledge agent, and that nothing was applied. who: the engineer who runs the lab. Not automatic: a skill works with a model, and its answers change from run to run.

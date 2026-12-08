@@ -30,7 +30,7 @@ No file under `src/` changes, and no file of the closed list.
 
 ## Tests
 
-- `tests/setup-agent/skill.test.ts`: the skill has a name, a description and asks for the values of the team;
+- `tests/setup-agent/skill.test.ts`: the skill hands over to the knowledge agent and stops when it is absent; the skill has a name, a description and asks for the values of the team;
   the example configuration passes the check of the configuration; each tool that the skill names exists in
   the MCP server; each hook that the skill names is a hook of the README; the skill applies nothing and keeps
   no token in a file; the lines for Alertmanager name the address and the place of the token.

@@ -30,7 +30,8 @@ Ask for each of the five values, and name its default. Take the default when the
 | model | Which model judges a result that no rule decides: the kind (`claude` or `jev`) and a named version? | `claude` with `claude-haiku-5-5` |
 | channel | Which channel sends the knock: `bark` (iPhone), `ntfy` (Android) or the recording channel? | `ntfy` with the server `https://ntfy.sh` |
 
-The defaults come from `on-call/configuration.json` of oneknock and from its README. The model needs a key
+The rule, the time limit and the format come from `on-call/configuration.json` of oneknock; the defaults of the
+model and of the channel are chosen by this skill. The model needs a key
 that the engineer sets as a setting of the process of oneknock (`ONEKNOCK_CLAUDE_API_KEY` or
 `ONEKNOCK_JEV_API_KEY`), never in a file. The channel needs its own settings (`ONEKNOCK_BARK_DEVICE_KEY` and
 `ONEKNOCK_BARK_KEY`, or `ONEKNOCK_NTFY_TOPIC`), also never in a file. Tell the engineer to set them.
@@ -39,14 +40,19 @@ that the engineer sets as a setting of the process of oneknock (`ONEKNOCK_CLAUDE
 
 Copy `example-configuration.json` from this folder to `oneknock.json` in the repository of the team, and
 change the copy with the values of the engineer: `formats.alertmanager.options.urgentLabel` and
-`urgentValue`, `timeLimitSeconds`, `model`, and `channel`. Keep the other fields as they are. The file holds
+`urgentValue`, `timeLimitSeconds`, `model`, and `channel`. Keep the other fields as they are. The options of
+`model` depend on its kind, and the file fails the check of the configuration with a key of the other kind:
+`claude` takes `model`, `inputPricePerMillion` and `outputPricePerMillion`; `jev` takes `model`, `url` and
+`inputPricePerMillion`, and no `outputPricePerMillion`. The channel `ntfy` takes `server` (default
+`https://ntfy.sh`); `bark` takes `server` (default `https://api.day.app`); `recording` takes no other key. The file holds
 no token and no key. Tell the engineer to name the copy in `ONEKNOCK_CONFIG_FILE`; oneknock reads it at its
 start, so the engineer restarts oneknock by hand.
 
 ## Step 3: write the lines for Alertmanager (file 2)
 
 Write `alertmanager-oneknock.yml` with a receiver and a route for the configuration file of Alertmanager.
-Use the address of the engineer in the `url`, with the path `/events/alertmanager`. The token comes from a
+Use the address of the engineer in the `url`, with the path `/events/alertmanager`: replace `localhost:8080`
+in the block with the address of the engineer. The token comes from a
 file that the engineer creates on the host of Alertmanager, never from the text of the configuration:
 
 ```yaml

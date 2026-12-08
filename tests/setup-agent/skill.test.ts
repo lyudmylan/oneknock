@@ -1,4 +1,4 @@
-// The setup agent is a skill. intents/work-item-115.md, checks 1 to 6.
+// The setup agent is a skill. intents/work-item-115.md, checks 1 to 6 and 8.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -104,4 +104,15 @@ test("the lines for Alertmanager name the address and the place of the token", (
   expect(endpoint).toContain('"/events/"');
   const configuration = JSON.parse(readFileSync(join(folder, "example-configuration.json"), "utf8")) as { formats: Record<string, unknown> };
   expect(Object.keys(configuration.formats)).toContain("alertmanager");
+});
+
+test("the skill hands over to the knowledge agent and stops when it is absent", () => {
+  const step = skill.split(/^## /m).find((part) => part.startsWith("Step 6")) ?? "";
+  expect(step).toMatch(/knowledge agent/);
+  expect(step).toMatch(/not present/);
+  expect(step).toMatch(/tell the engineer/);
+  expect(step).toMatch(/stop/);
+  // It is the last step, before the result.
+  expect(skill.indexOf("## Step 6")).toBeGreaterThan(skill.indexOf("## Step 5"));
+  expect(skill.indexOf("## Step 6")).toBeLessThan(skill.indexOf("## The result"));
 });
