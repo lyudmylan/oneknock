@@ -151,6 +151,15 @@ async function main(): Promise<void> {
       : undefined;
   });
 
+  // Prometheus has loaded the default alert rules: the rules API lists the group of the file.
+  await until("Prometheus has loaded the group oneknock-defaults", async () => {
+    const answer = await fetch(`http://127.0.0.1:${ports.prometheus}/api/v1/rules`);
+    const body = (await answer.json()) as { data: { groups: { name: string; rules: unknown[] }[] } };
+    return body.data.groups.some((group) => group.name === "oneknock-defaults" && group.rules.length === 4)
+      ? true
+      : undefined;
+  });
+
   // Alertmanager reaches oneknock: an urgent alert sent to Alertmanager gives one message in the record of oneknock.
   const alert = [
     {

@@ -292,7 +292,7 @@ The oneknock lab is one Docker Compose file, `lab/compose.yaml`, with five parts
 | oneknock | Judges each event and knocks. It comes from the installation file `compose.yaml`. In the lab the recording channel takes the place of the phone: no phone channel is set, and each message goes to the record file. |
 | PostgreSQL | Holds the events and the sessions of oneknock. It comes from the installation file. |
 | Lab service | [faultline](https://github.com/lyudmylan/faultline), image `ghcr.io/lyudmylan/faultline:0.2.0` with its digest. It serves the measurements at `/metrics` on the port 8000 and its ready signal at `/health`. A fault stays on while `/health` gives 200. Full downtime stops its container, and it stays down until you start it. It sends no request to itself: the scenario command sends them. |
-| Prometheus | Reads the measurements of the lab service. Its alert rules come in a later work item. |
+| Prometheus | Reads the measurements of the lab service and loads the default alert rules `on-call/alert-rules.yml`, which raise an alert for each seeded defect, for chaos mode, for a slow answer and for full downtime. The rule for full downtime has `severity` `critical`. |
 | Alertmanager | Sends each alert to two destinations: oneknock, with a token, and the agent that investigates. |
 
 1. Copy `lab/example.env` to `lab/.env`.
@@ -306,8 +306,12 @@ The oneknock lab is one Docker Compose file, `lab/compose.yaml`, with five parts
    `docker compose --env-file lab/.env --file lab/compose.yaml stop prometheus`. The other four keep running.
 6. Stop all the parts: `docker compose --env-file lab/.env --file lab/compose.yaml down`.
 
+### Default alert rules
+
+The default alert rules, `on-call/alert-rules.yml`, work only where the services of a team report measurements under the names that the rules use: `http_requests_total` with `status` and `path`, `http_exceptions_total`, `http_request_duration_seconds_sum` and `_count`, and `up`. A team copies the file, replaces the expressions and the names with its own, and adds the file to `rule_files` of its Prometheus. CPU burn, a hang and held memory change no measurement, so they get no rule: they are a danger that no alert rule covers (#21). The rule tests run with `promtool` from the image of the lab: `docker run --rm --entrypoint promtool -v "$PWD/on-call:/rules:ro" prom/prometheus:v3.5.0 test rules /rules/alert-rules.test.yml`.
+
 The check `node lab/check.ts` starts the five parts in a temporary project with no agent, reads that each part
-is ready and that Alertmanager reaches oneknock, and removes everything. It needs Docker.
+is ready, that Alertmanager reaches oneknock and that Prometheus has loaded the group `oneknock-defaults`, and removes everything. It needs Docker.
 
 ## How oneknock is built
 
