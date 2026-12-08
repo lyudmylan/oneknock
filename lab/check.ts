@@ -135,7 +135,7 @@ async function main(): Promise<void> {
   );
   // oneknock has no ready address: a call with no token that gets the answer 401 shows that it listens.
   await until("oneknock answers", async () =>
-    (await status(`http://127.0.0.1:${ports.oneknock}/events`)) < 500 ? true : undefined,
+    (await status(`http://127.0.0.1:${ports.oneknock}/events`)) === 401 ? true : undefined,
   );
   await until("Prometheus is ready", async () =>
     (await status(`http://127.0.0.1:${ports.prometheus}/-/ready`)) === 200 ? true : undefined,
