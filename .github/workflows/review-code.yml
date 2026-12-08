@@ -40,7 +40,7 @@ jobs:
           git show "origin/$BASE_REF:charter.toml" > "$RUNNER_TEMP/base-charter.toml"
           git diff --name-only -z "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/changed"
           TIER=$(python3 "$RUNNER_TEMP/charter/charter/scripts/charter_gate.py" tier --contract "$RUNNER_TEMP/base-charter.toml" \
-            --changed "$RUNNER_TEMP/changed" --repo-only)
+            --changed "$RUNNER_TEMP/changed" --repo-only) || { echo "$TIER"; exit 2; }
           echo "tier=$(echo "$TIER" | head -n 1)" >> "$GITHUB_OUTPUT"
           echo "depth=$(echo "$TIER" | tail -n 1)" >> "$GITHUB_OUTPUT"
           # The limit of the turns follows the size of the change: 40, and 2 more for each changed file outside
@@ -54,6 +54,18 @@ jobs:
             echo "the command turns of Charter gave no answer, its error is above: the limit of the turns is 40"
           fi
           echo "turns=$TURNS" >> "$GITHUB_OUTPUT"
+          # The model of the reviewer comes from the contract of the base branch too, so that a change request cannot
+          # pick the model of its own reviewer. The output holds the whole flag, or no text with a version of Charter
+          # without the command: the two runs of the reviewer then keep the same flags, and the action takes its model.
+          MODEL=""
+          if python3 "$RUNNER_TEMP/charter/charter/scripts/charter_gate.py" model --help >/dev/null; then
+            NAME=$(python3 "$RUNNER_TEMP/charter/charter/scripts/charter_gate.py" model --role code_reviewer \
+              --contract "$RUNNER_TEMP/base-charter.toml" --repo-only) || { echo "$NAME"; exit 2; }
+            MODEL="--model $NAME"
+          else
+            echo "the command model of Charter gave no answer, its error is above: the reviewer runs on the model of the action"
+          fi
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
       # The diff of each changed file outside intents/ and plans/ is a file of its own, with a list of them, so that
       # the reviewer reads each file with the Read tool. The files come from git, with no token. A version of
       # Charter without the command gives no folder, and the reviewer reads the change file by file with git.
@@ -123,6 +135,7 @@ jobs:
           # that reads a file by itself: a later step posts the report. The refused patterns are the output file of
           # `git diff` and `git log` and the form of `git diff` with no index, also in a short form of the flag.
           claude_args: >-
+            ${{ steps.tier.outputs.model }}
             --max-turns ${{ steps.tier.outputs.turns }}
             --permission-mode dontAsk
             --allowedTools "Read(./**),Read(/${{ runner.temp }}/charter/**),Read(/${{ runner.temp }}/review/**),Glob(./**),Grep(./**),Bash(git diff:*),Bash(git log:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*)"
@@ -217,6 +230,7 @@ jobs:
             No file, no other command. Change no file. Approve nothing. Block nothing.
           # The same flags as the first run: the same limit of turns, the same permission mode, the same closed list.
           claude_args: >-
+            ${{ steps.tier.outputs.model }}
             --max-turns ${{ steps.tier.outputs.turns }}
             --permission-mode dontAsk
             --allowedTools "Read(./**),Read(/${{ runner.temp }}/charter/**),Read(/${{ runner.temp }}/review/**),Glob(./**),Grep(./**),Bash(git diff:*),Bash(git log:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*)"

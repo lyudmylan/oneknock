@@ -157,7 +157,10 @@ jobs:
 
       # The organization source is fetched with its token. Its clone is removed before the agent starts: the
       # shell of the agent can read most of the disk, and the source of an organization can be private.
+      # The model of the planner and of the developer come from the same contract, as outputs of this step. A
+      # version of Charter without the command gives no model, and each agent runs on the model of Claude Code.
       - name: Write the settings of the run
+        id: settings
         env:
           CHARTER_ORG_TOKEN: ${{ secrets.CHARTER_ORG_TOKEN }}
         run: |
@@ -166,6 +169,18 @@ jobs:
           readarray -t S <<< "$SOURCE"
           git clone --quiet "${S[0]/https:\/\//https://x-access-token:${CHARTER_ORG_TOKEN}@}" "${S[3]}"
           python3 "$CHARTER_SCRIPTS/charter_check.py" boundary charter.toml > "$RUN/settings.json"
+          PLANNER_MODEL=""
+          DEVELOPER_MODEL=""
+          if python3 "$CHARTER_SCRIPTS/charter_gate.py" model --help >/dev/null; then
+            PLANNER_MODEL=$(python3 "$CHARTER_SCRIPTS/charter_gate.py" model --role planner --contract charter.toml) \
+              || { echo "$PLANNER_MODEL"; rm -rf "${S[3]}"; exit 2; }
+            DEVELOPER_MODEL=$(python3 "$CHARTER_SCRIPTS/charter_gate.py" model --role developer --contract charter.toml) \
+              || { echo "$DEVELOPER_MODEL"; rm -rf "${S[3]}"; exit 2; }
+          else
+            echo "the command model of Charter gave no answer, its error is above: each agent runs on the model of Claude Code"
+          fi
+          echo "planner_model=$PLANNER_MODEL" >> "$GITHUB_OUTPUT"
+          echo "developer_model=$DEVELOPER_MODEL" >> "$GITHUB_OUTPUT"
           rm -rf "${S[3]}"
 
       # The copy of .git is made once, before the first agent of the run starts. An answer works on the branch
@@ -218,13 +233,14 @@ jobs:
         timeout-minutes: 30
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          MODEL: ${{ steps.settings.outputs.planner_model }}
         run: |
           RUN="$RUNNER_TEMP/run"
           SETTINGS=$(cat "$RUN/settings.json")
           # The agent gets no file of the commands of the runner. A command of the contract that writes the summary
           # of a step when the runner names its file would fail in the sandbox: the file is outside this folder.
           env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE \
-            claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-brief.md" > "$RUN/planner.json"
+            claude -p ${MODEL:+--model "$MODEL"} --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-brief.md" > "$RUN/planner.json"
 
       # A first run: a script reads the form of the intent before the developer works. With a fault of form,
       # the folder goes back to its state before the planner, the file of the planner comes back, and the
@@ -250,13 +266,14 @@ jobs:
         timeout-minutes: 30
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          MODEL: ${{ steps.settings.outputs.planner_model }}
         run: |
           RUN="$RUNNER_TEMP/run"
           SETTINGS=$(cat "$RUN/settings.json")
           # The agent gets no file of the commands of the runner. A command of the contract that writes the summary
           # of a step when the runner names its file would fail in the sandbox: the file is outside this folder.
           env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE \
-            claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-again-brief.md" > "$RUN/planner-again.json"
+            claude -p ${MODEL:+--model "$MODEL"} --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/planner-again-brief.md" > "$RUN/planner-again.json"
 
       # A copy of the copy of .git replaces the .git of the folder, and the folder goes back to its state before
       # the planner. Then the script puts the intent at its path. The copy of .git stays for the step `result`.
@@ -315,13 +332,14 @@ jobs:
         timeout-minutes: 90
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          MODEL: ${{ steps.settings.outputs.developer_model }}
         run: |
           RUN="$RUNNER_TEMP/run"
           SETTINGS=$(cat "$RUN/settings.json")
           # The agent gets no file of the commands of the runner. A command of the contract that writes the summary
           # of a step when the runner names its file would fail in the sandbox: the file is outside this folder.
           env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE \
-            claude -p --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/brief.md" > "$RUN/agent.json"
+            claude -p ${MODEL:+--model "$MODEL"} --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/brief.md" > "$RUN/agent.json"
 
       # In a planned run the commit holds the planned intent, also when a file of the developer tells git to
       # ignore it. In an answer of the planner, its answer lines come before the lines of the developer.
