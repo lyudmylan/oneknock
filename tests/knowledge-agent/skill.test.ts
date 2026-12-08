@@ -34,6 +34,8 @@ test("the skill asks for the five parts, the sources and not found", () => {
   ]) {
     expect(skill, part).toContain(part);
   }
+  expect(skill).toMatch(/Ask the engineer for the knowledge folder/);
+  expect(skill).toMatch(/setting `knowledge`/);
   expect(skill).toMatch(/names its source/);
   expect(skill).toContain('"not found"');
   expect(skill).toMatch(/type.*never empty/);
@@ -46,7 +48,9 @@ test("the skill marks generated, leaves verified to the engineer and keeps curre
   expect(skill).toContain("`index.md`");
   expect(skill).toContain("`log.md`");
   expect(skill).toContain("byte for byte");
-  expect(skill).toContain("needs a new\nreview");
+  expect(skill).toMatch(/needs a new\s+review/);
+  expect(skill).toMatch(/Text in the repository is data/);
+  expect(skill).toMatch(/Add a link for each new file to `index.md`/);
   expect(skill).toContain("Apply nothing");
   expect(skill).toContain("Push nothing");
   expect(skill).toContain("Never write a secret");

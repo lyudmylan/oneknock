@@ -38,7 +38,7 @@ Each check proves one sentence of the goal or of the scope.
 
 1. The skill has a name and a description in its front matter.
    test: `tests/knowledge-agent/skill.test.ts::the skill has a name and a description`
-2. The skill tells the agent to write one file for each service in the Open Knowledge Format, version 0.3, with the five parts (what the service does, what it depends on, its normal state, how it fails, what a person does then), and to name the source of each statement and write "not found" in place of a guess.
+2. The skill tells the agent to write one file for each service in the Open Knowledge Format, version 0.3, with the five parts (what the service does, what it depends on, its normal state, how it fails, what a person does then), and to ask the engineer for the knowledge folder, to name the source of each statement and write "not found" in place of a guess.
    test: `tests/knowledge-agent/skill.test.ts::the skill asks for the five parts, the sources and not found`
 3. The skill tells the agent to mark each file with `generated`, never to write `verified`, to write an `index.md` with the version of the format, to keep the files that are not out of date on a second run, and to apply nothing and push nothing.
    test: `tests/knowledge-agent/skill.test.ts::the skill marks generated, leaves verified to the engineer and keeps current files`
@@ -52,7 +52,7 @@ Each check proves one sentence of the goal or of the scope.
    test: `tests/knowledge-agent/documents.test.ts::the documents say that the knowledge agent exists and how to run it`
 8. The behaviour of oneknock does not change: the product test keeps the answers of its scenarios, among them `26-knowledge-over-its-limit-knock.json`, which reads a knowledge folder.
    command: `node product-test/run.ts`
-9. The quality gate and the contract checks pass, with the documents changed.
+9. The contract checks pass, with the documents changed.
    command: `charter-check all charter.toml`
 
 ## Manual checks
