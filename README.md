@@ -334,8 +334,10 @@ container for `downtime`, waits at most `--wait-ms` for the action of oneknock, 
 
 Known limit: the command restarts only the lab service. It does not reset Prometheus, Alertmanager or the state of
 oneknock, so an alert of one scenario can be still firing when the next one starts, and a late knock can land in
-the window of the next scenario. Set `--wait-ms` above the time that the alerts need to resolve, and read the counts
-with this limit in mind.
+the window of the next scenario. A longer `--wait-ms` does not help: after a knock the command goes to the next
+scenario at once. To keep the scenarios apart, put one scenario in a folder and run the command for each folder,
+and between two runs wait until no alert is firing, or restart Prometheus, Alertmanager and oneknock. Else read the
+counts with this limit in mind.
 
 The result file is JSON. It holds each scenario with its known answer, its `action` and whether it is `right`, the
 count `falsePositives` (a knock for a scenario that needs no person) and the count `falseNegatives` (a scenario that

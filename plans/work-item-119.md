@@ -1,6 +1,6 @@
 # Plan: one command runs the lab scenarios and writes the false positives and false negatives (#119)
 
-Intent: `intents/work-item-119.md`, checks 1 to 10.
+Intent: `intents/work-item-119.md`, checks 1 to 11 (check 12 is manual).
 
 ## Steps
 
@@ -21,5 +21,5 @@ The answer to the reviews also changes `lab/scenarios.ts` (`resolveSettings`, ke
 
 ## Tests
 
-- `tests/lab/scenarios.test.ts`: the seven names of the checks 1 to 7 of the intent, against a lab that the test replaces.
+- `tests/lab/scenarios.test.ts`: the names of the checks 1 to 7 and 10 of the intent, and the extra test of the requests sent again while a scenario waits, against a lab that the test replaces.
 - `tests/lab/documents.test.ts`: `the documents say how to run the lab scenarios and how to read the result`.
