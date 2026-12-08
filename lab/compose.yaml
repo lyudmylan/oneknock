@@ -1,0 +1,55 @@
+# The oneknock lab: five parts, one command. Start: `docker compose --env-file lab/.env --file lab/compose.yaml up -d`.
+# Stop one part: `... stop <part>`. Stop all: `... down`. The settings come from `lab/.env` (copy `lab/example.env`).
+# oneknock and PostgreSQL come from the installation file `compose.yaml` at the root, with no second copy.
+# The agent that investigates is not a part of this file: it runs outside, and `LAB_AGENT_URL` names its address.
+name: oneknock-lab
+
+include:
+  - path: ../compose.yaml
+    project_directory: ..
+
+services:
+  # The lab service (faultline). It sends no request to itself: the scenario command sends the requests.
+  lab-service:
+    image: ghcr.io/lyudmylan/faultline:0.2.0@sha256:13ef2f3cb3446768610e3d2f517b0621bb8960e13443f9d4a49aabd521c8a58e
+    ports:
+      - "127.0.0.1:${LAB_SERVICE_PORT:-8000}:8000"
+    # Full downtime stops the container, and it stays down until a start from outside.
+    restart: "no"
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${LAB_PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      lab-service:
+        condition: service_healthy
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    # The token and the address of the agent come from the settings; the files hold them inside the container only.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        printf '%s' "$$LAB_ALERT_TOKEN" > /tmp/oneknock-token
+        printf '%s' "$$LAB_AGENT_URL" > /tmp/agent-url
+        exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
+    environment:
+      LAB_ALERT_TOKEN: ${LAB_ALERT_TOKEN:?set LAB_ALERT_TOKEN in lab/.env}
+      LAB_AGENT_URL: ${LAB_AGENT_URL:?set LAB_AGENT_URL in lab/.env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:${LAB_ALERTMANAGER_PORT:-9093}:9093"
+    depends_on:
+      oneknock:
+        condition: service_started
+      prometheus:
+        condition: service_started
+    restart: unless-stopped

@@ -11,5 +11,5 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["src", "tests", "product-test", "deploy"]
+  "include": ["src", "tests", "product-test", "deploy", "lab"]
 }

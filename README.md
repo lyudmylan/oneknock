@@ -283,6 +283,32 @@ The installation does not give an encrypted connection to oneknock, and no proxy
 published on the loopback address of the host only. There is no published image: Compose builds it from the
 `Dockerfile`.
 
+## Start the lab
+
+The oneknock lab is one Docker Compose file, `lab/compose.yaml`, with five parts. It needs Docker with Compose.
+
+| Part | What it does |
+| --- | --- |
+| oneknock | Judges each event and knocks. It comes from the installation file `compose.yaml`. In the lab the recording channel takes the place of the phone: no phone channel is set, and each message goes to the record file. |
+| PostgreSQL | Holds the events and the sessions of oneknock. It comes from the installation file. |
+| Lab service | [faultline](https://github.com/lyudmylan/faultline), image `ghcr.io/lyudmylan/faultline:0.2.0` with its digest. It serves the measurements at `/metrics` on the port 8000 and its ready signal at `/health`. A fault stays on while `/health` gives 200. Full downtime stops its container, and it stays down until you start it. It sends no request to itself: the scenario command sends them. |
+| Prometheus | Reads the measurements of the lab service. Its alert rules come in a later work item. |
+| Alertmanager | Sends each alert to two destinations: oneknock, with a token, and the agent that investigates. |
+
+1. Copy `lab/example.env` to `lab/.env`.
+2. In `lab/.env`, replace each `change-me` value. `LAB_ALERT_TOKEN` must be one of the tokens of
+   `ONEKNOCK_TOKENS`. Use only letters and digits in `POSTGRES_PASSWORD`.
+3. Set `LAB_AGENT_URL` to the address where your agent listens. The agent is a separate product: it runs
+   outside the compose file, with your own login. If no agent runs, Alertmanager still sends to oneknock.
+4. Start the five parts: `docker compose --env-file lab/.env --file lab/compose.yaml up -d`. The first start
+   builds the image of oneknock.
+5. Stop one part, for example Prometheus:
+   `docker compose --env-file lab/.env --file lab/compose.yaml stop prometheus`. The other four keep running.
+6. Stop all the parts: `docker compose --env-file lab/.env --file lab/compose.yaml down`.
+
+The check `node lab/check.ts` starts the five parts in a temporary project with no agent, reads that each part
+is ready and that Alertmanager reaches oneknock, and removes everything. It needs Docker.
+
 ## How oneknock is built
 
 oneknock is built with [Charter](https://github.com/lyudmylan/charter).

@@ -1,0 +1,23 @@
+# Alertmanager of the lab: it sends each alert to two destinations, oneknock and the agent that investigates.
+# The token and the address of the agent are settings: the start command of the compose file writes them into
+# the files below, so this file holds no real token and no real address.
+route:
+  receiver: lab
+  group_by: ["alertname"]
+  group_wait: 1s
+  group_interval: 5s
+  repeat_interval: 1h
+
+receivers:
+  - name: lab
+    webhook_configs:
+      # oneknock, in the format of Alertmanager, with the token as a bearer token.
+      - url: http://oneknock:8080/events/alertmanager
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /tmp/oneknock-token
+      # The agent that investigates. It runs outside the compose file; its address is the setting LAB_AGENT_URL.
+      - url_file: /tmp/agent-url
+        send_resolved: true

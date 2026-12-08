@@ -150,6 +150,10 @@ minutes. A second use case comes later.
   changes no row. It proves what the rules and the threshold of today give for the output of then. It does
   not prove how a new model or a new instruction would judge: for such a judgement it gives no action of now
   and says that it needs a new call, which is an evaluation.
+- The oneknock lab starts with one command: the Docker Compose file `lab/compose.yaml` names its five parts
+  and their versions (oneknock, PostgreSQL, the lab service, Prometheus and Alertmanager), and the README says
+  how to start it. Alertmanager sends each alert to oneknock and to the agent that investigates, which runs
+  outside the file. The alert rules and the scenarios are not built yet.
 - The on-call use case holds the default rules, the default model with its instruction and its
   threshold, the template of alert rules, the lab scenarios and the results. Today it holds one thing: the
   default configuration file `on-call/configuration.json`, with the rule "an urgent event gets a knock",
