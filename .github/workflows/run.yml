@@ -95,9 +95,10 @@ jobs:
           fi
           # A start by hand can name spaces, or another text that is no number, as the issue: the job
           # `no_number` compares the input with the empty text only. Such a start ends here with the reason,
-          # before the code host is asked.
+          # before the code host is asked. The reason goes to the file of the reason too, so that the step of
+          # the outcome prints it.
           if ! [[ "$ISSUE" =~ ^[0-9]+$ ]]; then
-            echo "the start names no number of an issue, so no run starts: start the workflow again with the number alone" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "the start names no number of an issue, so no run starts: start the workflow again with the number alone" | tee -a "$GITHUB_STEP_SUMMARY" "$RUN/reason"
             exit 1
           fi
           cp charter.toml "$RUN/charter.toml"
@@ -171,13 +172,21 @@ jobs:
           python3 "$CHARTER_SCRIPTS/charter_check.py" boundary charter.toml > "$RUN/settings.json"
           PLANNER_MODEL=""
           DEVELOPER_MODEL=""
-          if python3 "$CHARTER_SCRIPTS/charter_gate.py" model --help >/dev/null; then
+          # Only a Charter with no command `model` takes the model of Claude Code. Each other fault of the probe, such
+          # as a script that cannot start, fails the step.
+          if HELP=$(python3 "$CHARTER_SCRIPTS/charter_gate.py" model --help 2>&1); then
             PLANNER_MODEL=$(python3 "$CHARTER_SCRIPTS/charter_gate.py" model --role planner --contract charter.toml) \
               || { echo "$PLANNER_MODEL"; rm -rf "${S[3]}"; exit 2; }
             DEVELOPER_MODEL=$(python3 "$CHARTER_SCRIPTS/charter_gate.py" model --role developer --contract charter.toml) \
               || { echo "$DEVELOPER_MODEL"; rm -rf "${S[3]}"; exit 2; }
-          else
+          elif [[ "$HELP" == *"invalid choice: 'model'"* ]]; then
+            echo "$HELP"
             echo "the command model of Charter gave no answer, its error is above: each agent runs on the model of Claude Code"
+          else
+            echo "$HELP"
+            echo "the probe of the command model of Charter failed, its error is above: the run stops"
+            rm -rf "${S[3]}"
+            exit 2
           fi
           echo "planner_model=$PLANNER_MODEL" >> "$GITHUB_OUTPUT"
           echo "developer_model=$DEVELOPER_MODEL" >> "$GITHUB_OUTPUT"
