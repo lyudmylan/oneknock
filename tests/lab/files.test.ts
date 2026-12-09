@@ -165,3 +165,27 @@ test("the lab gives its configuration to oneknock and the installation stays wit
     expect(text, name).not.toContain("/etc/oneknock");
   }
 });
+
+// intents/work-item-162.md, check 11
+test("the example env file names the settings of the agent and the claude code account of the engineer", () => {
+  const example = read("lab/example.env");
+  const comment = (key: string): string => new RegExp(`((?:^#.*\\n)+)${key}=`, "m").exec(example)?.[1] ?? "";
+  expect(example).toMatch(/^ONEKNOCK_TOKEN=change-me[\w-]*$/m);
+  expect(comment("ONEKNOCK_TOKEN")).toContain("sender `agent`");
+  expect(comment("ONEKNOCK_TOKEN")).toContain("ONEKNOCK_TOKENS");
+  expect(example).toMatch(/^LAB_AGENT_TIME_LIMIT_SECONDS=\d+$/m);
+  expect(comment("LAB_AGENT_TIME_LIMIT_SECONDS")).toContain("time limit of one run");
+  expect(example).toMatch(/^LAB_CLAUDE_COMMAND=claude$/m);
+  expect(comment("LAB_CLAUDE_COMMAND")).toContain("command of Claude Code");
+  expect(example).toMatch(/^LAB_AGENT_LISTEN_HOST=\S+$/m);
+  expect(comment("LAB_AGENT_LISTEN_HOST")).toContain("checks no");
+  // The program uses the Claude Code account of the engineer, and each run counts on that account.
+  expect(example).toContain("node lab/agent.ts");
+  expect(example).toContain("Claude Code account of the engineer");
+  expect(example).toContain("login of Claude Code on the host");
+  expect(example).toContain("counts on that account");
+  expect(example).toMatch(/^LAB_AGENT_URL=http:\/\/host\.docker\.internal:9000\/alerts$/m);
+  // The time limit of the example is below the time limit of the lab configuration.
+  const limit = Number(/^LAB_AGENT_TIME_LIMIT_SECONDS=(\d+)$/m.exec(example)?.[1]);
+  expect(limit).toBeLessThan((JSON.parse(read("lab/configuration.json")) as { timeLimitSeconds: number }).timeLimitSeconds);
+});

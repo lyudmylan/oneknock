@@ -99,3 +99,35 @@ test("the documents describe how to start the lab and what each part does", () =
   }
   expect(read("docs/product.md")).toContain("lab/compose.yaml");
 });
+
+// intents/work-item-162.md, check 12
+test("the documents say how to start the agent of the lab, its tools and its time limit", () => {
+  const example = read("lab/example.env");
+  const limit = /^LAB_AGENT_TIME_LIMIT_SECONDS=(\d+)$/m.exec(example)?.[1] ?? "";
+  const readme = read("README.md");
+  const section = readme.split("## Start the lab")[1]?.split("\n## ")[0] ?? "";
+  const steps = section.split("### ")[0] ?? "";
+  expect(steps).toContain("node lab/agent.ts");
+  for (const text of [
+    "node lab/agent.ts",
+    "Claude Code account",
+    "lab/read-lab.ts",
+    "dontAsk",
+    `${limit} seconds`,
+    "LAB_AGENT_TIME_LIMIT_SECONDS",
+    "ONEKNOCK_TOKEN",
+    "LAB_AGENT_LISTEN_HOST",
+    "checks no token",
+    "queue",
+  ]) {
+    expect(section, text).toContain(text);
+  }
+  const scenarios = section.split("### Run the lab scenarios")[1] ?? "";
+  expect(scenarios).toContain("--agent claude-code");
+  const architecture = read("docs/architecture.md");
+  const labRow = architecture.split("\n").find((line) => line.startsWith("| oneknock lab |")) ?? "";
+  for (const text of ["lab/agent.ts", "lab/read-lab.ts", "dontAsk", `${limit} seconds`, "queue", "0.0.0.0", "#162"]) {
+    expect(labRow, text).toContain(text);
+  }
+  expect(read("docs/product.md")).toContain("lab/agent.ts");
+});

@@ -2,7 +2,8 @@
 // folder it starts the lab service again, sends the requests of the scenario, waits for the action of oneknock,
 // reads the record, and compares the action with the known answer. It writes the two counts as they are.
 // The flags: --service-url, --project, --env-file, --compose-file, --record-file, --record-path, --wait-ms,
-// --interval-ms. Each one can also come from `lab/.env` (LAB_SERVICE_URL, ...). It holds no secret.
+// --interval-ms, --agent. Each one can also come from `lab/.env` (LAB_SERVICE_URL, ..., LAB_AGENT). It holds no
+// secret.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -50,6 +51,8 @@ export interface Lab {
 export interface Options {
   waitMs: number;
   intervalMs: number;
+  /** The agent that investigated each alert of the run, for example `claude-code`; with none, `agent` is "none". */
+  agent?: string;
 }
 
 export interface ScenarioResult {
@@ -60,8 +63,11 @@ export interface ScenarioResult {
 }
 
 export interface Result {
-  /** Each event of this run ended at the time limit: no agent that investigates took part. */
-  agent: "none";
+  /**
+   * The agent that investigated each alert of this run, or "none": then no agent took part, and each event ended at
+   * the time limit.
+   */
+  agent: string;
   note: string;
   scenarios: ScenarioResult[];
   falsePositives: number;
@@ -187,8 +193,11 @@ export async function runScenarios(scenarios: Scenario[], lab: Lab, options: Opt
     rows.push({ name: scenario.name, answer: scenario.answer, action, right });
   }
   return {
-    agent: "none",
-    note: "This run had no agent that investigates, so each event ended at the time limit.",
+    agent: options.agent ?? "none",
+    note:
+      options.agent === undefined
+        ? "This run had no agent that investigates, so each event ended at the time limit."
+        : `An agent (${options.agent}) investigated each alert of this run, so each event ended with the judgement of its result, or at the time limit when no result came.`,
     scenarios: rows,
     falsePositives: rows.filter((r) => r.answer === "no-person" && r.action === "knock").length,
     falseNegatives: rows.filter((r) => r.answer === "person" && r.action === "no-knock").length,
@@ -345,6 +354,7 @@ export function resolveSettings(
       "record-path": { type: "string" },
       "wait-ms": { type: "string" },
       "interval-ms": { type: "string" },
+      agent: { type: "string" },
     },
   });
   const [folder, resultFile] = positionals;
@@ -367,6 +377,13 @@ export function resolveSettings(
     waitMs: number(pick(values["wait-ms"], "LAB_WAIT_MS", "60000"), "wait-ms"),
     intervalMs: Math.max(1, number(pick(values["interval-ms"], "LAB_INTERVAL_MS", "1000"), "interval-ms")),
   };
+  const agent = values.agent ?? env.LAB_AGENT;
+  if (agent !== undefined && agent !== "") {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(agent) || agent === "none") {
+      throw new Error('agent must be a name of lowercase letters, digits and -, such as claude-code, and not "none"');
+    }
+    options.agent = agent;
+  }
   return { folder, resultFile, settings, options };
 }
 
