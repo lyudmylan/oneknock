@@ -1,6 +1,7 @@
-// The check of the lab: `node lab/check.ts`. It starts the five parts of the lab with no agent (the address of the
-// agent points to nothing), reads that each part is ready, reads that Alertmanager reaches oneknock, and removes
-// everything, also after a failure. It needs Docker.
+// The check of the lab: `node lab/check.ts`. It starts the five parts of the lab with the lab configuration and no
+// agent (the address of the agent points to nothing), with a placeholder model key and no real one, reads that
+// each part is ready, reads that Alertmanager reaches oneknock, and removes everything, also after a failure. It
+// needs Docker, and it calls no model.
 
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -108,6 +109,10 @@ async function main(): Promise<void> {
       // No agent runs: the address points to nothing, and Alertmanager must still reach oneknock.
       "LAB_AGENT_URL=http://127.0.0.1:9/alerts",
       "ONEKNOCK_RECORD_FILE=/data/messages.jsonl",
+      // The lab configuration, with its Claude model. The key is a placeholder and no real key: oneknock checks only
+      // that a key is set at its start, and the check sends an alert and no result, so no model is called.
+      "ONEKNOCK_CONFIG_FILE=/etc/oneknock/configuration.json",
+      "ONEKNOCK_CLAUDE_API_KEY=placeholder-of-the-lab-check-no-real-key",
       `ONEKNOCK_PORT=${ports.oneknock}`,
       `LAB_SERVICE_PORT=${ports.service}`,
       `LAB_PROMETHEUS_PORT=${ports.prometheus}`,
@@ -178,7 +183,7 @@ async function main(): Promise<void> {
   await until("Alertmanager reaches oneknock: the record holds no message", async () =>
     messages() >= 1 ? true : undefined,
   );
-  console.log("the five parts of the lab start with no agent, each is ready, and Alertmanager reaches oneknock");
+  console.log("the five parts of the lab start with the lab configuration and no agent, each is ready, and Alertmanager reaches oneknock");
 }
 
 let code = 0;

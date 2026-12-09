@@ -1,11 +1,14 @@
 # The oneknock lab: five parts, one command. Start: `docker compose --env-file lab/.env --file lab/compose.yaml up -d`.
 # Stop one part: `... stop <part>`. Stop all: `... down`. The settings come from `lab/.env` (copy `lab/example.env`).
 # oneknock and PostgreSQL come from the installation file `compose.yaml` at the root, with no second copy.
+# `compose.oneknock.yaml` merges into it the one thing of the lab: the lab configuration `configuration.json`.
 # The agent that investigates is not a part of this file: it runs outside, and `LAB_AGENT_URL` names its address.
 name: oneknock-lab
 
 include:
-  - path: ../compose.yaml
+  - path:
+      - ../compose.yaml
+      - ./compose.oneknock.yaml
     project_directory: ..
 
 services:

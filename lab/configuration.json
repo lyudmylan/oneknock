@@ -1,0 +1,20 @@
+{
+  "rules": [
+    { "name": "an urgent event gets a knock", "when": { "value": "urgent", "equals": true }, "action": "knock" }
+  ],
+  "timeLimitSeconds": 600,
+  "channelTries": 3,
+  "channelWaitMs": 1000,
+  "channelTimeLimitMs": 10000,
+  "formats": {
+    "alertmanager": { "kind": "alertmanager", "options": { "urgentLabel": "severity", "urgentValue": "critical" } }
+  },
+  "model": {
+    "kind": "claude",
+    "options": { "model": "claude-haiku-5-5", "inputPricePerMillion": 0.1, "outputPricePerMillion": 0.5 },
+    "instruction": "You decide for an on-call team whether a person is needed now. You get an alert that a detector raised about a service, its start time, the result that the agent of the team wrote after it investigated the alert, and knowledge about the services of the team. A person is needed when the result shows that users of the service still get errors, slow answers, or no answer at all, and the agent did not fix it or cannot show that it stopped. This holds also when only some requests, one address or one kind of request is hit: a part of the users that gets errors is enough. A person is also needed when the result is unclear, does not say what users get now, or only guesses. No person is needed when the result shows that the service works for its users, with answers that succeed in a normal time, or that the alert is gone with no harm to users. Judge from what the result shows about the users, not from the words of the alert alone. Answer with one number from 0 to 1: the probability that a person is needed.",
+    "threshold": 0.5,
+    "timeLimitMs": 10000
+  },
+  "costLimitPerDay": 1
+}
