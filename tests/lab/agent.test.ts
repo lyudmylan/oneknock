@@ -435,3 +435,59 @@ test("the tests start the fake claude code and never the real one", () => {
   // The process tests give a PATH that holds no Claude Code.
   expect(existsSync(join(dirname(process.execPath), "claude"))).toBe(false);
 });
+
+// The stop of the program: plans/work-item-162.md, step 8 and the end of the program.
+test("a stop ends the run in work, removes its folders, and starts no run for a later alert", async () => {
+  const stopped = queueWithFake({ sleepMs: 60_000 });
+  stopped.queue.stop();
+  stopped.queue.receive([alert("afterstop")]);
+  await stopped.queue.idle();
+  expect(runsOf(stopped.record)).toHaveLength(0);
+  expect(stopped.lines).toEqual([]);
+
+  const record = newRecord();
+  const free = createServer();
+  await new Promise<void>((r) => free.listen(0, "127.0.0.1", r));
+  const port = (free.address() as AddressInfo).port;
+  await new Promise((r) => free.close(r));
+  const child = spawn(
+    process.execPath,
+    [
+      join(root, "lab", "agent.ts"),
+      "--lab-env-file",
+      join(tmpdir(), "oneknock-no-env-file"),
+      "--agent-url",
+      `http://host.docker.internal:${port}/alerts`,
+      "--listen-host",
+      "127.0.0.1",
+      "--oneknock-url",
+      ONEKNOCK,
+      "--claude-command",
+      fake,
+    ],
+    {
+      env: { PATH: dirname(process.execPath), TMPDIR: tmpdir(), ONEKNOCK_TOKEN: TOKEN, FAKE_CLAUDE_RECORD: record, FAKE_CLAUDE_SLEEP_MS: "60000" },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  children.push(child);
+  let out = "";
+  child.stdout?.on("data", (chunk: Buffer) => (out += chunk.toString()));
+  child.stderr?.on("data", (chunk: Buffer) => (out += chunk.toString()));
+  const exited = new Promise<number | null>((r) => child.on("exit", (code) => r(code)));
+  await until(() => (out.includes("listening") ? true : undefined));
+  const body = { version: "4", alerts: [alert("0f0e0d0c0b0a0908")] };
+  expect((await fetch(`http://127.0.0.1:${port}/alerts`, { method: "POST", body: JSON.stringify(body) })).status).toBe(200);
+  await until(() => (eventsOf(record).includes("start 0f0e0d0c0b0a0908") ? true : undefined));
+  const name = readdirSync(record).find((file) => file.startsWith("run-"))!;
+  const pid = Number(/-(\d+)\.json$/.exec(name)![1]);
+  const [run] = runsOf(record);
+  expect(existsSync(run!.cwd)).toBe(true);
+  child.kill("SIGTERM");
+  expect(await exited, out).toBe(0);
+  // The fake Claude Code has ended, and the working folder and the settings folder of the run are gone.
+  expect(() => process.kill(pid, 0)).toThrow();
+  expect(existsSync(run!.cwd)).toBe(false);
+  expect(existsSync(dirname(run!.settingsFile))).toBe(false);
+  expect(out).toContain("ended 0f0e0d0c0b0a0908");
+}, 20_000);

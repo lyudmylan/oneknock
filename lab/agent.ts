@@ -249,6 +249,8 @@ export class AgentQueue {
   private busy = false;
   private current: RunHandle | undefined;
   private idleWaiters: (() => void)[] = [];
+  /** Set by `stop()`: an alert that comes after it starts no run. */
+  private stopped = false;
 
   constructor(runs: Runs, timeLimitMs: number, log: (line: string) => void) {
     this.runs = runs;
@@ -258,6 +260,9 @@ export class AgentQueue {
 
   /** Takes the alerts of one call of Alertmanager, in their order. */
   receive(alerts: Alert[]): void {
+    if (this.stopped) {
+      return;
+    }
     for (const alert of alerts) {
       const key = `${alert.fingerprint}\u0000${alert.startsAt}`;
       if (alert.status === "resolved") {
@@ -290,6 +295,7 @@ export class AgentQueue {
 
   /** Ends the run in work, when the program stops. */
   stop(): void {
+    this.stopped = true;
     this.waiting.splice(0);
     this.current?.stop();
   }

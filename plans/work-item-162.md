@@ -47,7 +47,8 @@ Intent: `intents/work-item-162.md`, checks 1 to 17.
    reader of the lab, and what the result must say (what users of the service get now, and whether the fault
    stopped; an unclear result says so). It names no other identity, no scenario, no seeded defect.
 8. The time limit: a run that passes it gets SIGTERM, and SIGKILL 5 seconds later; the next alert starts when the
-   process has ended.
+   process has ended. On SIGINT or SIGTERM the program stops the queue (an alert after the stop starts no run), ends
+   the run in work the same way, waits for it, and removes the settings folder.
 9. The log lines on the standard output, each with the identity, `<fingerprint> <startsAt>`:
    `started <id>`, `repeat <id>`, `resolved <id>`, and for the end of a run `ended <id> exit <code>`,
    `time limit <id> after <n> seconds`, `failed to start <id>: <reason>`. No line holds a token or the prompt.
@@ -75,8 +76,10 @@ Intent: `intents/work-item-162.md`, checks 1 to 17.
   `dontAsk`, which refuses each tool that is not allowed and asks nothing. Disallowed by name as well: `Edit`,
   `Write`, `MultiEdit`, `NotebookEdit`, `Read`, `Glob`, `Grep`, `WebFetch`, `WebSearch`, `Task`, and
   `Bash(*>*)` (an output redirect), `Bash(*<*)`, `Bash(*$(*)`, ``Bash(*`*)`` and `Bash(*;*)` (an input redirect, a
-  command substitution and a second command: an alert text can ask for them, so the rules do not rest on how Claude
-  Code splits a command). `--strict-mcp-config` loads no MCP server, and `--setting-sources project` with
+  command substitution and a second command: an alert text can ask for them, so for these the rules do not rest on
+  how Claude Code splits a command). `|` and `&` are not refused by name: a query of Prometheus uses them (`&`
+  between the parameters of a path, `|` in a regular expression of a label), so for a pipe or `&&` after the reader
+  the rules rest on the split of Claude Code below. `--strict-mcp-config` loads no MCP server, and `--setting-sources project` with
   an empty working folder keeps the settings and the allowed tools of the engineer out of the run.
   Reason: a pattern of `curl` cannot hold a run to GET on two addresses, because `curl` takes more addresses, `-o`,
   `-X`, `-d`, `-K` and other flags after the pattern prefix; a reader of our own takes one base and one path, sends
@@ -106,12 +109,16 @@ Intent: `intents/work-item-162.md`, checks 1 to 17.
   - "the agent works on one event at a time and starts the next alert after the run ends" (check 3)
   - "a repeat of an alert and a resolved alert start no run" (check 4)
   - "the run allows only the tools that read the lab and no tool that changes a file or a service" (check 5; it
-    also runs `lab/read-lab.ts` against a local server and checks that it refuses another address and arguments)
+    also asserts the tools refused by name, the redirects, the substitutions and `;` among them, and runs
+    `lab/read-lab.ts` against a local server and checks that it refuses another address and arguments)
   - "a run that passes its time limit is ended and the next alert starts" (check 6)
   - "a time limit at or above the time limit of oneknock is refused" (check 6)
   - "each alert gives one log line: started, a repeat, or resolved" (check 7)
   - "the program answers alertmanager at once and starts the fake claude code" (check 8, the program as a process)
   - "the tests start the fake claude code and never the real one" (check 9)
+  - "a stop ends the run in work, removes its folders, and starts no run for a later alert" (step 8 and the end of
+    the program: SIGTERM to the program ends the fake and removes its working folder and the settings folder; after
+    `stop()` the queue ignores an alert, so a call on a connection kept open starts no run)
 - `tests/lab/scenarios.test.ts`: new "the result file names the agent of the run when the run has one"; the test
   "the result file says the run had no agent and the wait for the action ends at its limit" stays (check 10).
 - `tests/lab/files.test.ts`: new "the example env file names the settings of the agent and the claude code account
