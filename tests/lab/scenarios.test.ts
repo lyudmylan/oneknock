@@ -147,6 +147,31 @@ test("the result file says the run had no agent and the wait for the action ends
   expect(waited).toBe(options.waitMs);
 });
 
+// intents/work-item-162.md, check 10
+test("the result file names the agent of the run when the run has one", async () => {
+  const folder = folderWith({ "a.json": scenario("a", "person", "defect", "/a") });
+  const out = mkdtempSync(join(tmpdir(), "oneknock-result-"));
+  const file = join(out, "result.json");
+  const code = await main(folder, file, new FakeLab((c) => (c === "/a" ? "knock" : undefined)), { ...options, agent: "claude-code" }, () => {});
+  expect(code).toBe(0);
+  const result = JSON.parse(readFileSync(file, "utf8"));
+  expect(result.agent).toBe("claude-code");
+  expect(result.note).toContain("An agent (claude-code) investigated each alert");
+  expect(result.note).not.toContain("no agent");
+  expect(result.scenarios).toEqual([{ name: "a", answer: "person", action: "knock", right: true }]);
+
+  // The option comes from a flag or from LAB_AGENT; with neither, the run has no agent.
+  const dir = mkdtempSync(join(tmpdir(), "oneknock-env-"));
+  const envFile = join(dir, ".env");
+  writeFileSync(envFile, "LAB_AGENT=claude-code\n");
+  expect(resolveSettings(["--env-file", envFile, "s", "r.json"], dir).options.agent).toBe("claude-code");
+  expect(resolveSettings(["--env-file", join(dir, "missing"), "--agent", "claude-code", "s", "r.json"], dir).options.agent).toBe("claude-code");
+  expect(resolveSettings(["--env-file", join(dir, "missing"), "s", "r.json"], dir).options.agent).toBeUndefined();
+  for (const wrong of ["none", "Claude Code", "-x"]) {
+    expect(() => resolveSettings(["--env-file", join(dir, "missing"), "--agent", wrong, "s", "r.json"], dir)).toThrow(/agent/);
+  }
+});
+
 // intents/work-item-119.md, check 6
 test("a wrong scenario file stops the run and writes no result file", async () => {
   const bad = folderWith({

@@ -298,17 +298,22 @@ The oneknock lab is one Docker Compose file, `lab/compose.yaml`, with five parts
 1. Copy `lab/example.env` to `lab/.env`.
 2. In `lab/.env`, replace each `change-me` value. `LAB_ALERT_TOKEN` must be one of the tokens of
    `ONEKNOCK_TOKENS`. Use only letters and digits in `POSTGRES_PASSWORD`.
-3. Set `LAB_AGENT_URL` to the address where your agent listens. The agent is a separate product: it runs
-   outside the compose file, with your own login. If no agent runs, Alertmanager still sends to oneknock.
+3. Keep `LAB_AGENT_URL` at the address of the agent of the lab, `node lab/agent.ts`
+   (`http://host.docker.internal:9000/alerts`), or set the address where your own agent listens. The agent runs
+   outside the compose file, with your own login. Set `ONEKNOCK_TOKEN` to a token of the sender `agent`, or to one
+   of the tokens of `ONEKNOCK_TOKENS`. If no agent runs, Alertmanager still sends to oneknock.
 4. Set `ONEKNOCK_CLAUDE_API_KEY` to an API key of your account of the Claude API, made in the console of the
    Claude API. The key stands only in `lab/.env`; never commit it. A lab run spends money on that account, up to
    the cost limit per day of the lab configuration (see "The model of the lab" below). Keep
    `ONEKNOCK_CONFIG_FILE` as the example sets it.
 5. Start the five parts: `docker compose --env-file lab/.env --file lab/compose.yaml up -d`. The first start
    builds the image of oneknock.
-6. Stop one part, for example Prometheus:
+6. Start the agent of the lab on your host, in a second terminal: `node lab/agent.ts`. It needs Claude Code,
+   logged in on the host: it uses the Claude Code account of the engineer, and each run counts on that account (see
+   "The agent of the lab" below). Stop it with Ctrl-C.
+7. Stop one part, for example Prometheus:
    `docker compose --env-file lab/.env --file lab/compose.yaml stop prometheus`. The other four keep running.
-7. Stop all the parts: `docker compose --env-file lab/.env --file lab/compose.yaml down`.
+8. Stop all the parts: `docker compose --env-file lab/.env --file lab/compose.yaml down`.
 
 ### The model of the lab
 
@@ -334,6 +339,38 @@ show that it stopped. It names no scenario.
 The check `node lab/check.ts` starts oneknock with the lab configuration and a placeholder key that is no real key:
 it sends an alert and no result, so it calls no model and spends nothing.
 
+### The agent of the lab
+
+`node lab/agent.ts` listens for the webhook calls of Alertmanager at the port and the path of `LAB_AGENT_URL`
+(9000, `/alerts`). It answers each call at once (200, or 400 for a body that is not a webhook call of Alertmanager)
+and, for each new firing alert, starts one run of Claude Code in headless mode, `claude -p <prompt>`. The prompt holds
+the `fingerprint` of the alert, the identity of the event in oneknock, and the labels and the annotations of the alert.
+The run gets the four hooks of "Connect an agent on Claude Code", with the address of oneknock of the lab
+(`LAB_ONEKNOCK_URL`, by default `http://127.0.0.1:` and `ONEKNOCK_PORT`), in a settings file that the program writes in
+a temporary folder, and `ONEKNOCK_TOKEN` in its environment. It starts in an empty temporary folder, so the settings
+and the instructions of this repository do not reach it, and it uses the Claude Code account of the engineer: the
+login of Claude Code on the host. The environment of the run holds no other setting of `lab/.env`.
+
+One event at a time: while a run is in work, a new firing alert waits in a queue, in the order of arrival. A repeat
+of an alert (the same `fingerprint` and `startsAt`) that is in work, waits, or already had a run starts no run, and a
+resolved alert starts no run and takes its waiting alert out of the queue. The program writes one line for each
+alert, `started`, `repeat` or `resolved`, with the fingerprint and the start time, and one line for the end of a run:
+`ended`, `time limit`, or `failed to start`.
+
+The program binds `LAB_AGENT_LISTEN_HOST`, by default `0.0.0.0`, and it checks no token. On Linux,
+`host.docker.internal` is the address of the Docker bridge, not the loopback address, so a program on `127.0.0.1` is
+not reachable from Alertmanager. On a shared network, set the address of the Docker bridge or close the port with a
+firewall.
+
+| Setting | Value | Reason |
+| --- | --- | --- |
+| Allowed tools | Two: `Bash(node <repository>/lab/read-lab.ts http://127.0.0.1:<LAB_SERVICE_PORT> *)` and the same with `<LAB_PROMETHEUS_PORT>`, in the permission mode `dontAsk`, which refuses each other tool and asks nothing. `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Read`, `Glob`, `Grep`, `WebFetch`, `WebSearch`, `Task` and an output redirect are refused by name too; `--strict-mcp-config` loads no MCP server, and `--setting-sources project` keeps your own settings out of the run. | `lab/read-lab.ts` takes one base and one path, sends only GET, and writes nothing, so the rule only fixes the base. A rule for `curl` cannot hold a run to GET on two addresses: `curl` takes more addresses and flags such as `-o`, `-X` and `-d` after the prefix of the rule. |
+| Time limit of one run | 240 seconds (`LAB_AGENT_TIME_LIMIT_SECONDS`) | A reading investigation takes one to three minutes. It is below the 600 seconds of `lab/configuration.json` with room for a second alert in the queue and the call of the model; the program refuses to start when the setting is not below that time limit. A run that passes it is ended, and the next alert starts. |
+
+The other settings: `LAB_CLAUDE_COMMAND` (by default `claude`), and the flags `--lab-env-file`, `--agent-url`,
+`--listen-host`, `--oneknock-url`, `--time-limit-seconds`, `--claude-command` and `--configuration`. The tests use a
+fake Claude Code and never start the real one.
+
 ### Default alert rules
 
 The default alert rules, `on-call/alert-rules.yml`, work only where the services of a team report measurements under the names that the rules use: `http_requests_total` with `status` and `path`, `http_exceptions_total`, `http_request_duration_seconds_sum` and `_count`, and `up`. A team copies the file, replaces the expressions and the names with its own, and adds the file to `rule_files` of its Prometheus. CPU burn, a hang and held memory change no measurement, so they get no rule: they are a danger that no alert rule covers (#21). The rule tests run with `promtool` from the image of the lab: `docker run --rm --entrypoint promtool -v "$PWD/on-call:/rules:ro" prom/prometheus:v3.5.0 test rules /rules/alert-rules.test.yml`.
@@ -348,8 +385,8 @@ With the lab started, one command runs the scenarios: `node lab/scenarios.ts <fo
 of the scenarios is an input, so scenarios can live outside the repository. The folder `lab/scenarios/` holds the
 first scenarios: one for each seeded defect (D1 and D2), one for full downtime and one for the healthy state. The
 settings come from flags (`--service-url`, `--project`, `--env-file`, `--compose-file`, `--record-file`,
-`--record-path`, `--wait-ms`, `--interval-ms`) or from `lab/.env` (`LAB_SERVICE_URL`, `LAB_PROJECT`,
-`LAB_COMPOSE_FILE`, `LAB_RECORD_FILE`, `LAB_WAIT_MS`, `LAB_INTERVAL_MS`). With no `--record-file`, the command reads
+`--record-path`, `--wait-ms`, `--interval-ms`, `--agent`) or from `lab/.env` (`LAB_SERVICE_URL`, `LAB_PROJECT`,
+`LAB_COMPOSE_FILE`, `LAB_RECORD_FILE`, `LAB_WAIT_MS`, `LAB_INTERVAL_MS`, `LAB_AGENT`). With no `--record-file`, the command reads
 the record from the oneknock container.
 
 A scenario is one JSON file with four fields: `name`, `answer` (`person` or `no-person`), `state` (`healthy`,
@@ -371,9 +408,12 @@ counts with this limit in mind.
 The result file is JSON. It holds each scenario with its known answer, its `action` and whether it is `right`, the
 count `falsePositives` (a knock for a scenario that needs no person) and the count `falseNegatives` (a scenario that
 needs a person and gets no knock). The command changes no number and prints both counts, also when they are above
-zero. The exit code is 0 when each scenario ran and 1 when one could not run. The field `agent` is `none`: a run
-with no agent that investigates ends each event at the time limit. The published result of the first version comes
-later, from runs with the agent and a model.
+zero. The exit code is 0 when each scenario ran and 1 when one could not run. Without `--agent`, the field `agent`
+is `none`: a run with no agent that investigates ends each event at the time limit. With the agent of the lab
+running, run `node lab/scenarios.ts lab/scenarios <result file> --agent claude-code --wait-ms 420000`: the field
+`agent` is `claude-code`, with a note that an agent investigated each alert. Set `--wait-ms` above the time limit of
+one run of the agent, so the judgement of its result comes within the wait. The published result of the first
+version comes later, from runs with the agent and a model.
 
 ## How oneknock is built
 
