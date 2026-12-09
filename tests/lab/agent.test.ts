@@ -243,7 +243,7 @@ test("the run allows only the tools that read the lab and no tool that changes a
   expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
   const disallowed = args.slice(args.indexOf("--disallowedTools") + 1);
   expect(disallowed).toEqual(DISALLOWED_TOOLS);
-  for (const tool of ["Edit", "Write", "NotebookEdit", "WebFetch"]) {
+  for (const tool of ["Edit", "Write", "NotebookEdit", "WebFetch", "Bash(*>*)", "Bash(*<*)", "Bash(*$(*)", "Bash(*`*)", "Bash(*;*)"]) {
     expect(disallowed).toContain(tool);
   }
   expect(args).toContain("--strict-mcp-config");

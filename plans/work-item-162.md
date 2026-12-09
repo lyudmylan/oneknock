@@ -74,7 +74,9 @@ Intent: `intents/work-item-162.md`, checks 1 to 17.
   and `Bash(node <repo>/lab/read-lab.ts http://127.0.0.1:<LAB_PROMETHEUS_PORT> *)`, in the permission mode
   `dontAsk`, which refuses each tool that is not allowed and asks nothing. Disallowed by name as well: `Edit`,
   `Write`, `MultiEdit`, `NotebookEdit`, `Read`, `Glob`, `Grep`, `WebFetch`, `WebSearch`, `Task`, and
-  `Bash(*>*)` (an output redirect). `--strict-mcp-config` loads no MCP server, and `--setting-sources project` with
+  `Bash(*>*)` (an output redirect), `Bash(*<*)`, `Bash(*$(*)`, ``Bash(*`*)`` and `Bash(*;*)` (an input redirect, a
+  command substitution and a second command: an alert text can ask for them, so the rules do not rest on how Claude
+  Code splits a command). `--strict-mcp-config` loads no MCP server, and `--setting-sources project` with
   an empty working folder keeps the settings and the allowed tools of the engineer out of the run.
   Reason: a pattern of `curl` cannot hold a run to GET on two addresses, because `curl` takes more addresses, `-o`,
   `-X`, `-d`, `-K` and other flags after the pattern prefix; a reader of our own takes one base and one path, sends

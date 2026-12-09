@@ -155,6 +155,10 @@ export const DISALLOWED_TOOLS = [
   "WebSearch",
   "Task",
   "Bash(*>*)",
+  "Bash(*<*)",
+  "Bash(*$(*)",
+  "Bash(*`*)",
+  "Bash(*;*)",
 ];
 
 /** The permission mode of a run: a tool that is not allowed is refused, not asked for. */
@@ -500,8 +504,11 @@ async function cli(): Promise<number> {
     const end = (code: number): void => {
       queue.stop();
       server.close();
-      rmSync(folder, { recursive: true, force: true });
-      done(code);
+      // Wait for the run in work to end (SIGTERM, then SIGKILL), so its process and its folder do not stay.
+      void queue.idle().then(() => {
+        rmSync(folder, { recursive: true, force: true });
+        done(code);
+      });
     };
     server.on("error", (error) => {
       console.error(`error: ${error.message}`);
