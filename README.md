@@ -327,7 +327,7 @@ show that it stopped. It names no scenario.
 | Setting | Value | Reason |
 | --- | --- | --- |
 | Model | `claude-haiku-5-5`, at 0.1 US dollars for one million input tokens and 0.5 for one million output tokens (the documents of the Claude API in the state of 2026-11-03) | The judgement is one number for one short text; the smallest model is the cheapest and the fastest, and the lab measures whether it is good enough before a larger model is tried. |
-| Threshold | 0.5 | The model gives the probability that a person is needed, and the lab allows no false positive and no false negative alike; 0.5 is the point where a person is more likely needed than not, and it favours neither error before the lab has measured. |
+| Threshold | 0.5 | The model gives the probability that a person is needed, and the lab counts a false positive and a false negative alike; 0.5 is the point where a person is more likely needed than not, and it favours neither error before the lab has measured. |
 | Cost limit per day | 1 US dollar | One call is about 0.001 US dollars (an instruction of about 300 tokens, a result and knowledge of a few thousand tokens, an answer of at most 200 tokens), and one run of the four scenarios makes four calls, so the limit allows several hundred runs in a day and still stops a loop that runs away. |
 | Time limit of one call | 10000 ms | A call that passes it gives a knock; a short answer comes well within it. |
 
