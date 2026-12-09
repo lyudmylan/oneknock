@@ -300,17 +300,46 @@ The oneknock lab is one Docker Compose file, `lab/compose.yaml`, with five parts
    `ONEKNOCK_TOKENS`. Use only letters and digits in `POSTGRES_PASSWORD`.
 3. Set `LAB_AGENT_URL` to the address where your agent listens. The agent is a separate product: it runs
    outside the compose file, with your own login. If no agent runs, Alertmanager still sends to oneknock.
-4. Start the five parts: `docker compose --env-file lab/.env --file lab/compose.yaml up -d`. The first start
+4. Set `ONEKNOCK_CLAUDE_API_KEY` to an API key of your account of the Claude API, made in the console of the
+   Claude API. The key stands only in `lab/.env`; never commit it. A lab run spends money on that account, up to
+   the cost limit per day of the lab configuration (see "The model of the lab" below). Keep
+   `ONEKNOCK_CONFIG_FILE` as the example sets it.
+5. Start the five parts: `docker compose --env-file lab/.env --file lab/compose.yaml up -d`. The first start
    builds the image of oneknock.
-5. Stop one part, for example Prometheus:
+6. Stop one part, for example Prometheus:
    `docker compose --env-file lab/.env --file lab/compose.yaml stop prometheus`. The other four keep running.
-6. Stop all the parts: `docker compose --env-file lab/.env --file lab/compose.yaml down`.
+7. Stop all the parts: `docker compose --env-file lab/.env --file lab/compose.yaml down`.
+
+### The model of the lab
+
+In the lab, oneknock reads the lab configuration `lab/configuration.json`. It is the configuration of the lab,
+not a default of the on-call use case: the default file `on-call/configuration.json` holds no model and no cost limit,
+so an installation with no model key still starts. The lab configuration holds the rule, the time limit, the tries
+of the channel and the format of the default file with the same values, and adds a Claude model and a cost limit.
+The lab compose file `lab/compose.oneknock.yaml` mounts it read-only into the oneknock container, and
+`ONEKNOCK_CONFIG_FILE` in `lab/.env` names its path there. The model key is `ONEKNOCK_CLAUDE_API_KEY` in `lab/.env`.
+
+The model judges each result of the agent that no rule decides: a number at the threshold or above gives a knock,
+and a number below it gives a quiet message. Its instruction says what the lab counts as "a person is needed": the
+result shows that users still get errors, slow answers or no answer at all, and the agent did not fix it or cannot
+show that it stopped. It names no scenario.
+
+| Setting | Value | Reason |
+| --- | --- | --- |
+| Model | `claude-haiku-5-5`, at 0.1 US dollars for one million input tokens and 0.5 for one million output tokens (the documents of the Claude API in the state of 2026-11-03) | The judgement is one number for one short text; the smallest model is the cheapest and the fastest, and the lab measures whether it is good enough before a larger model is tried. |
+| Threshold | 0.5 | The model gives the probability that a person is needed, and the lab allows no false positive and no false negative alike; 0.5 is the point where a person is more likely needed than not, and it favours neither error before the lab has measured. |
+| Cost limit per day | 1 US dollar | One call is about 0.001 US dollars (an instruction of about 300 tokens, a result and knowledge of a few thousand tokens, an answer of at most 200 tokens), and one run of the four scenarios makes four calls, so the limit allows several hundred runs in a day and still stops a loop that runs away. |
+| Time limit of one call | 10000 ms | A call that passes it gives a knock; a short answer comes well within it. |
+
+The check `node lab/check.ts` starts oneknock with the lab configuration and a placeholder key that is no real key:
+it sends an alert and no result, so it calls no model and spends nothing.
 
 ### Default alert rules
 
 The default alert rules, `on-call/alert-rules.yml`, work only where the services of a team report measurements under the names that the rules use: `http_requests_total` with `status` and `path`, `http_exceptions_total`, `http_request_duration_seconds_sum` and `_count`, and `up`. A team copies the file, replaces the expressions and the names with its own, and adds the file to `rule_files` of its Prometheus. CPU burn, a hang and held memory change no measurement, so they get no rule: they are a danger that no alert rule covers (#21). The rule tests run with `promtool` from the image of the lab: `docker run --rm --entrypoint promtool -v "$PWD/on-call:/rules:ro" prom/prometheus:v3.5.0 test rules /rules/alert-rules.test.yml`.
 
-The check `node lab/check.ts` starts the five parts in a temporary project with no agent, reads that each part
+The check `node lab/check.ts` starts the five parts in a temporary project with the lab configuration, a
+placeholder model key and no agent, reads that each part
 is ready, that Alertmanager reaches oneknock and that Prometheus has loaded the group `oneknock-defaults`, and removes everything. It needs Docker.
 
 ### Run the lab scenarios

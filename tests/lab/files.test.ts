@@ -1,4 +1,5 @@
-// The files of the lab: the compose file, the configuration of Prometheus and Alertmanager, and the example env file.
+// The files of the lab: the compose files, the configuration of Prometheus and Alertmanager, and the example env file.
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -19,7 +20,7 @@ function service(name: string): string {
 test("the lab file names the five parts with their versions", () => {
   const file = read("lab/compose.yaml");
   // oneknock and PostgreSQL come from the installation file; the three others are in the lab file.
-  expect(file).toMatch(/^include:\n\s+- path: \.\.\/compose\.yaml$/m);
+  expect(file).toMatch(/^include:\n\s+- path:\n\s+- \.\.\/compose\.yaml\n\s+- \.\/compose\.oneknock\.yaml$/m);
   expect(read("compose.yaml")).toMatch(/^ {4}image: postgres:\d+$/m);
   expect(service("lab-service")).toContain(
     "image: ghcr.io/lyudmylan/faultline:0.2.0@sha256:13ef2f3cb3446768610e3d2f517b0621bb8960e13443f9d4a49aabd521c8a58e",
@@ -49,7 +50,7 @@ test("the lab service stays down after a stop and holds no source of requests", 
 // intents/work-item-117.md, check 3
 test("the lab file uses the installation and does not copy it", () => {
   const file = read("lab/compose.yaml");
-  expect(file).toMatch(/path: \.\.\/compose\.yaml\n\s+project_directory: \.\.$/m);
+  expect(file).toMatch(/- \.\.\/compose\.yaml\n\s+- \.\/compose\.oneknock\.yaml\n\s+project_directory: \.\.$/m);
   for (const text of ["postgres:", "oneknock:\n    build", "POSTGRES_PASSWORD:", "pg_isready", "oneknock-data", "postgres-data"]) {
     expect(file.replace(/^\s*#.*$/gm, "").split("services:")[1]).not.toContain(text);
   }
@@ -112,4 +113,55 @@ test("prometheus of the lab loads the default alert rules", () => {
   expect(check).toContain("/api/v1/rules");
   expect(check).toContain("oneknock-defaults");
   expect(read("on-call/alert-rules.yml")).toContain("- name: oneknock-defaults");
+});
+
+// intents/work-item-161.md, check 4
+test("the example env file names the model key with a change-me value and the lab configuration", () => {
+  const example = read("lab/example.env");
+  expect(example).toMatch(/^ONEKNOCK_CLAUDE_API_KEY=change-me$/m);
+  // The comment before the key says where the key comes from, that it is never committed, and that a run spends money.
+  const comment = /((?:^#.*\n)+)ONEKNOCK_CLAUDE_API_KEY=/m.exec(example)?.[1] ?? "";
+  for (const text of ["API key", "account of the", "Claude API", "console", "Never commit", "cost limit per day"]) {
+    expect(comment).toContain(text);
+  }
+  expect(example).toMatch(/^#.*\nONEKNOCK_CONFIG_FILE=\/etc\/oneknock\/configuration\.json$/m);
+  // The repository holds no other value for the key: `change-me`, the placeholder of the check of the lab, and no
+  // key of the Claude API. A file `.env` is never read.
+  const allowed: Record<string, string[]> = { "lab/check.ts": ["placeholder-of-the-lab-check-no-real-key"] };
+  const listed = spawnSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" });
+  expect(listed.status).toBe(0);
+  for (const name of listed.stdout.split("\n").filter((line) => line !== "" && !/(^|\/)\.env(\.|$)/.test(line))) {
+    let text: string;
+    try {
+      text = read(name);
+    } catch {
+      continue;
+    }
+    for (const found of text.matchAll(/ONEKNOCK_CLAUDE_API_KEY=([A-Za-z0-9_.-]+)/g)) {
+      expect(["change-me", ...(allowed[name] ?? [])], `${name} sets the key`).toContain(found[1]);
+    }
+    expect(text, name).not.toMatch(/sk-ant-[A-Za-z0-9]/);
+  }
+});
+
+// intents/work-item-161.md, check 5
+test("the lab gives its configuration to oneknock and the installation stays without it", () => {
+  const override = read("lab/compose.oneknock.yaml");
+  const lines = override.split("\n").filter((line) => line.trim() !== "" && !line.trim().startsWith("#"));
+  // The override adds the configuration file to oneknock, read-only, and nothing else: no copy of the installation.
+  expect(lines).toEqual([
+    "services:",
+    "  oneknock:",
+    "    volumes:",
+    "      - ./lab/configuration.json:/etc/oneknock/configuration.json:ro",
+  ]);
+  expect(read("lab/compose.yaml")).toMatch(/^ {6}- \.\/compose\.oneknock\.yaml$/m);
+  expect(read("lab/example.env")).toMatch(/^ONEKNOCK_CONFIG_FILE=\/etc\/oneknock\/configuration\.json$/m);
+  // The installation names no file of the lab.
+  for (const name of ["compose.yaml", "Dockerfile"]) {
+    const text = read(name);
+    expect(text, name).not.toMatch(/\blab\b/);
+    expect(text, name).not.toContain("configuration.json");
+    expect(text, name).not.toContain("/etc/oneknock");
+  }
 });
