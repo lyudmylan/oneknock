@@ -5,8 +5,10 @@ import { join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, expect, test } from "vitest";
 
+import { containerName, installFakeDocker, type FakeDockerMode } from "../fake-docker.ts";
 import {
   defaultOptions,
+  dockerDatabase,
   report,
   runCommand,
   runScenarios,
@@ -646,4 +648,110 @@ test("a scenario that names rejected calls is compared with their rows", async (
   expect(results[1]?.reason).toBe("the rows of the rejected calls differ from the known answer");
   expect(results[1]?.actualRejectedCalls?.[0]).toMatchObject(rejected);
   expect(results[2]?.reason).toBe("a scenario that names rows must need the database");
+}, 60_000);
+
+// intents/work-item-169.md: the container of a scenario is removed with its volume. A fake `docker` writes the
+// calls; the process of the scenario is a small server that writes the address of its database as a message.
+const databaseServer = `
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+const server = createServer((req, res) => {
+  req.resume();
+  req.on("end", () => {
+    appendFileSync(process.env.ONEKNOCK_RECORD_FILE, JSON.stringify({
+      level: "quiet message", identity: process.env.ONEKNOCK_DATABASE_URL ?? "none", startTime: "s", rule: "r",
+    }) + "\\n");
+    res.writeHead(Number(process.env.MY_STATUS ?? "200")); res.end("{}");
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("oneknock listens on http://127.0.0.1:" + server.address().port);
+});
+process.on("SIGTERM", () => process.exit(0));
+`;
+
+async function withFakeDocker(mode: FakeDockerMode, body: () => Promise<void>): Promise<string[][]> {
+  const docker = await installFakeDocker(mode, 54321);
+  try {
+    await body();
+    return await docker.calls();
+  } finally {
+    await docker.remove();
+  }
+}
+
+// One run of two scenarios that need a database, one that passes and one that fails, with the calls of the fake.
+async function scenarioRun(): Promise<string[][]> {
+  const command = await scriptCommand("database-volume.mjs", databaseServer);
+  const dir = await scenarioFolder([
+    { name: "passes", database: true, events: [event("a", false)], messages: [] } as Scenario,
+    { name: "fails", database: true, settings: { MY_STATUS: "500" }, events: [event("a", false)], messages: [] } as Scenario,
+  ]);
+  return withFakeDocker("start", async () => {
+    // No provider in the options: the runner uses the default, the container with Docker.
+    const results = await runScenarios(options(dir, { command }));
+    expect(results[0]?.actual[0]?.identity).toMatch(/^postgres:\/\/postgres:[0-9a-f]+@127\.0\.0\.1:54321\/postgres$/);
+    expect(results[1]?.passed).toBe(false);
+  });
+}
+
+// The two failed starts, `no-port` and `run-fails`, each with its calls of the fake `docker`.
+async function failedStartRuns(): Promise<string[][][]> {
+  const runs: string[][][] = [];
+  for (const [mode, message] of [
+    ["no-port", /docker port failed: Error: no public port/],
+    ["run-fails", /docker run failed: Error response from daemon: the port cannot be published/],
+  ] as const) {
+    runs.push(
+      await withFakeDocker(mode, async () => {
+        await expect(dockerDatabase.start()).rejects.toThrow(message);
+      }),
+    );
+  }
+  return runs;
+}
+
+// intents/work-item-169.md, check 3
+test("the container of a scenario is removed with its volume at the end of the scenario", async () => {
+  const calls = await scenarioRun();
+  // Each scenario starts its own container and removes it with its volume at its end, also the failed one.
+  const runs = calls.filter((call) => call[0] === "run");
+  expect(runs).toHaveLength(2);
+  const names = runs.map((call) => call[call.indexOf("--name") + 1]);
+  expect(new Set(names).size).toBe(2);
+  expect(calls.filter((call) => call[0] === "rm")).toEqual(names.map((name) => ["rm", "-f", "--volumes", name]));
+  const order = calls.map((call) => call[0]);
+  expect(order.lastIndexOf("rm")).toBeGreaterThan(order.lastIndexOf("run"));
+  expect(order.indexOf("rm")).toBeLessThan(order.lastIndexOf("run"));
+}, 60_000);
+
+// intents/work-item-169.md, check 4
+test("the container of a scenario is removed with its volume when the start of PostgreSQL fails", async () => {
+  for (const calls of await failedStartRuns()) {
+    const name = containerName(calls);
+    expect(name).toMatch(/^oneknock-product-test-/);
+    expect(calls.filter((call) => call[0] === "rm")).toEqual([["rm", "-f", "--volumes", name]]);
+    expect(calls.at(-1)).toEqual(["rm", "-f", "--volumes", name]);
+  }
+});
+
+// intents/work-item-169.md, check 5
+test("the product test removes only the container that it started", async () => {
+  // Its own runs, so the test holds alone: one run of two scenarios, and two failed starts.
+  const dockerRuns = [await scenarioRun(), ...(await failedStartRuns())];
+  expect(dockerRuns).toHaveLength(3);
+  for (const calls of dockerRuns) {
+    const names = calls.filter((call) => call[0] === "run").map((call) => call[call.indexOf("--name") + 1]);
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) expect(name).toMatch(/^oneknock-product-test-/);
+    for (const call of calls) {
+      expect(["volume", "system", "container", "image", "network"]).not.toContain(call[0]);
+      if (call[0] === "rm") {
+        const named = call.filter((argument) => !argument.startsWith("-"));
+        expect(named).toHaveLength(2);
+        expect(names).toContain(named[1]);
+        expect(call.some((argument) => argument.startsWith("--filter"))).toBe(false);
+      }
+    }
+  }
 }, 60_000);

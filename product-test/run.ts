@@ -34,7 +34,7 @@ export interface DatabaseProvider {
   start(): Promise<StartedDatabase>;
 }
 
-/** The default provider: a container with Docker, which the runner removes at the end of the scenario. */
+/** The default provider: a container with Docker, which the runner removes with its volume at the end of the scenario. */
 export const dockerDatabase: DatabaseProvider = {
   async start(): Promise<StartedDatabase> {
     const name = `oneknock-product-test-${String(process.pid)}-${randomBytes(4).toString("hex")}`;
@@ -47,11 +47,14 @@ export const dockerDatabase: DatabaseProvider = {
           else reject(new Error(`docker ${args[0] ?? ""} failed: ${stderr.trim() || error.message}`));
         });
       });
-    await docker("run", "-d", "--rm", "--name", name, "-e", `POSTGRES_PASSWORD=${password}`, "-p", "127.0.0.1::5432", "postgres:16");
+    // The image makes a volume without a name for its data: each removal names the container of this scenario
+    // and takes its volume with it (`--volumes`), also after a failed `docker run`, which can leave a container.
+    // Nothing else is removed.
     const stop = async (): Promise<void> => {
-      await docker("rm", "-f", name).catch(() => {});
+      await docker("rm", "-f", "--volumes", name).catch(() => {});
     };
     try {
+      await docker("run", "-d", "--rm", "--name", name, "-e", `POSTGRES_PASSWORD=${password}`, "-p", "127.0.0.1::5432", "postgres:16");
       const port = /:(\d+)\s*$/m.exec(await docker("port", name, "5432/tcp"))?.[1];
       if (port === undefined) {
         throw new Error("docker gave no port for the database");
