@@ -243,7 +243,20 @@ test("the run allows only the tools that read the lab and no tool that changes a
   expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
   const disallowed = args.slice(args.indexOf("--disallowedTools") + 1);
   expect(disallowed).toEqual(DISALLOWED_TOOLS);
-  for (const tool of ["Edit", "Write", "NotebookEdit", "WebFetch", "Bash(*>*)", "Bash(*<*)", "Bash(*$(*)", "Bash(*`*)", "Bash(*;*)"]) {
+  for (const tool of [
+    "Edit",
+    "Write",
+    "NotebookEdit",
+    "WebFetch",
+    "Bash(*>*)",
+    "Bash(*<*)",
+    "Bash(*$(*)",
+    "Bash(*`*)",
+    "Bash(*;*)",
+    "Bash(*|*)",
+    "Bash(*&*)",
+    "Bash(*\n*)",
+  ]) {
     expect(disallowed).toContain(tool);
   }
   expect(args).toContain("--strict-mcp-config");
@@ -273,6 +286,49 @@ test("the run allows only the tools that read the lab and no tool that changes a
     ["http://127.0.0.1:8000"],
   ]) {
     expect(readAddress(bad), bad.join(" ")).toHaveProperty("reason");
+  }
+});
+
+// A model of a rule `Bash(<pattern>)` for the test only, not the matcher of Claude Code: a `*` matches any text, a
+// new line included, and each other character matches itself, over the whole command.
+function matchesRule(rule: string, command: string): boolean {
+  const pattern = /^Bash\(([\s\S]*)\)$/.exec(rule)?.[1];
+  if (pattern === undefined) {
+    return false;
+  }
+  const source = pattern
+    .split("*")
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[\\s\\S]*");
+  return new RegExp(`^${source}$`).test(command);
+}
+
+// intents/work-item-164.md, check 1
+test("a command that chains or hides a second command matches a refused rule", async () => {
+  const { queue, record } = queueWithFake();
+  queue.receive([alert("chains")]);
+  await queue.idle();
+  const args = runsOf(record)[0]!.args;
+  const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
+  const refused = args.slice(args.indexOf("--disallowedTools") + 1);
+  const reader = join(root, "lab", "read-lab.ts");
+  const plain = `node ${reader} http://127.0.0.1:8000 /metrics`;
+  expect(allowed.some((rule) => matchesRule(rule, plain)), plain).toBe(true);
+  expect(refused.filter((rule) => matchesRule(rule, plain)), plain).toEqual([]);
+  for (const command of [
+    `${plain} | sh`,
+    `${plain} && rm -rf /tmp/x`,
+    `${plain} & rm -rf /tmp/x`,
+    `${plain} || rm -rf /tmp/x`,
+    `${plain}; rm -rf /tmp/x`,
+    `${plain}\nrm -rf /tmp/x`,
+    `${plain} > /tmp/x`,
+    `${plain} < /etc/hostname`,
+    `node ${reader} http://127.0.0.1:8000 /$(rm -rf /tmp/x)`,
+    `node ${reader} http://127.0.0.1:8000 /\`rm -rf /tmp/x\``,
+  ]) {
+    expect(allowed.some((rule) => matchesRule(rule, command)), command).toBe(true);
+    expect(refused.some((rule) => matchesRule(rule, command)), command).toBe(true);
   }
 });
 
