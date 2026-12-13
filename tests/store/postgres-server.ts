@@ -87,17 +87,22 @@ async function startWithBinaries(bin: string): Promise<TestPostgres> {
   });
 }
 
-async function startWithDocker(): Promise<TestPostgres> {
+/**
+ * Starts PostgreSQL in a container with Docker. The image makes a volume without a name for its data, so each
+ * removal of the container, at `stop()` and after a failed start (also a failed `docker run`, which can leave a
+ * container), names the container of this run and takes its volume with it (`--volumes`). Nothing else is removed.
+ */
+export async function startWithDocker(): Promise<TestPostgres> {
   const name = `oneknock-test-${process.pid}-${Date.now()}`;
   const password = Math.random().toString(36).slice(2);
-  await run("docker", [
-    "run", "-d", "--rm", "--name", name, "-e", `POSTGRES_PASSWORD=${password}`, "-p", "127.0.0.1::5432",
-    "postgres:16", "-c", "fsync=off", "-c", "max_connections=200",
-  ]);
   const remove = async (): Promise<void> => {
-    await run("docker", ["rm", "-f", name]).catch(() => {});
+    await run("docker", ["rm", "-f", "--volumes", name]).catch(() => {});
   };
   try {
+    await run("docker", [
+      "run", "-d", "--rm", "--name", name, "-e", `POSTGRES_PASSWORD=${password}`, "-p", "127.0.0.1::5432",
+      "postgres:16", "-c", "fsync=off", "-c", "max_connections=200",
+    ]);
     const port = /:(\d+)\s*$/m.exec((await run("docker", ["port", name, "5432/tcp"])).stdout)?.[1];
     if (port === undefined) throw new Error("no port for the container");
     const url = `postgres://postgres:${password}@127.0.0.1:${port}/postgres`;
