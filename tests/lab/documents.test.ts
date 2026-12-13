@@ -131,3 +131,49 @@ test("the documents say how to start the agent of the lab, its tools and its tim
   }
   expect(read("docs/product.md")).toContain("lab/agent.ts");
 });
+
+// intents/work-item-168.md, check 6
+test("the documents name the setting that turns off thinking, its default and the reason of the lab", () => {
+  const readme = read("README.md");
+  const product = read("docs/product.md");
+  const architecture = read("docs/architecture.md");
+  const row = (text: string, name: string): string => text.split("\n").find((line) => line.startsWith(`| ${name} |`)) ?? "";
+  // The README wraps its lines, so its spaces and line ends count as one space.
+  const select = (readme.split("## Select a Claude model")[1]?.split("\n## ")[0] ?? "").replace(/\s+/g, " ");
+  const claudeParagraph = product.split("\n").find((line) => line.startsWith("The model of the kind `claude`")) ?? "";
+  const modelRow = row(architecture, "Model");
+  // The setting, its value, its default and the refusal of some models, in each place that names the options.
+  for (const [name, text] of [
+    ["README", select],
+    ["product", claudeParagraph],
+    ["architecture", modelRow],
+  ] as const) {
+    for (const part of [
+      "`thinking`",
+      '"disabled"',
+      "no field `thinking`",
+      "model.options.thinking",
+      "`claude-haiku-5-5` accepts",
+      "`claude-opus-5-5` and `claude-sonnet-5-5` refuse",
+      "2026-12-13",
+      "knock",
+    ]) {
+      expect(text, `${name}: ${part}`).toContain(part);
+    }
+    expect(text, name).toMatch(/refused call is (a 400, )?a failure of the model/);
+  }
+  // The choice of the lab and its reason.
+  const table = readme.split("### The model of the lab")[1]?.split("\n### ")[0] ?? "";
+  const thinking = row(table, "Thinking");
+  for (const part of ['`"disabled"`', "200 output tokens", "`max_tokens`", "before the number", "refuse"]) {
+    expect(thinking, part).toContain(part);
+  }
+  const labRow = row(architecture, "oneknock lab");
+  for (const part of ['"thinking": "disabled"', "200 output tokens", "`max_tokens`", "#168"]) {
+    expect(labRow, part).toContain(part);
+  }
+  const labItem = product.split("\n").find((line) => line.includes("lab/configuration.json") && line.includes("claude-haiku-5-5")) ?? "";
+  for (const part of ['"thinking": "disabled"', "200 output tokens", "`max_tokens`"]) {
+    expect(labItem, part).toContain(part);
+  }
+});

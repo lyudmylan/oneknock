@@ -36,6 +36,7 @@ export function buildModel(kind: string, options: Record<string, unknown>, conte
       model: options["model"] as string,
       inputPricePerMillion: options["inputPricePerMillion"] as number,
       outputPricePerMillion: options["outputPricePerMillion"] as number,
+      ...(options["thinking"] === "disabled" ? { thinking: "disabled" as const } : {}),
       instruction: context.instruction,
       timeLimitMs: context.timeLimitMs,
       apiKey: context.apiKey,

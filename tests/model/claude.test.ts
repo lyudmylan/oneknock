@@ -61,8 +61,9 @@ const reply = (status: number, body: string) => (_seen: Seen, response: ServerRe
   response.end(body);
 };
 
-function model(url: string, overrides: { timeLimitMs?: number } = {}) {
+function model(url: string, overrides: { timeLimitMs?: number; thinking?: "disabled" } = {}) {
   return claudeModel({
+    ...(overrides.thinking === undefined ? {} : { thinking: overrides.thinking }),
     model: "claude-haiku-5-5",
     inputPricePerMillion: 0.1,
     outputPricePerMillion: 0.5,
@@ -100,6 +101,38 @@ test("the request holds the system prompt, the user message and the output forma
   }
   // No prefill: the last message is the one of the user.
   expect(messages.at(-1)?.role).toBe("user");
+});
+
+/** The body of one call to a fresh fake server, with the server closed after the call. */
+async function bodyOf(overrides: { thinking?: "disabled" } = {}): Promise<Record<string, unknown>> {
+  const { url, seen } = await serve(reply(200, stored("answer.json")));
+  const result = await model(url, overrides).judge(input);
+  expect(result).toMatchObject({ confidence: 0.82 });
+  const open = server;
+  server = undefined;
+  open?.closeAllConnections();
+  await new Promise((resolve) => open?.close(resolve));
+  expect(seen).toHaveLength(1);
+  return JSON.parse(seen[0]?.body ?? "") as Record<string, unknown>;
+}
+
+// intents/work-item-168.md, check 1
+test("with thinking turned off the request holds thinking of the type disabled", async () => {
+  const body = await bodyOf({ thinking: "disabled" });
+  const plain = await bodyOf();
+  expect(body["thinking"]).toEqual({ type: "disabled" });
+  // The other fields of the request stay as they are without the setting.
+  const { thinking: _thinking, ...rest } = body;
+  expect(rest).toEqual(plain);
+  expect(rest["model"]).toBe("claude-haiku-5-5");
+  expect(rest["max_tokens"]).toBe(MAX_TOKENS);
+});
+
+// intents/work-item-168.md, check 2
+test("without the setting the request holds no thinking field", async () => {
+  const body = await bodyOf();
+  expect(body).not.toHaveProperty("thinking");
+  expect(Object.keys(body).sort()).toEqual(["max_tokens", "messages", "model", "output_config", "system"]);
 });
 
 test("the structured answer gives the confidence number and the full output", async () => {

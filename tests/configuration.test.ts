@@ -420,6 +420,45 @@ test("the model of the kind claude is checked by its options", async () => {
   }
 });
 
+// intents/work-item-168.md, check 3
+test("the setting that turns off thinking is checked with the other options of a claude model", async () => {
+  const options = { model: "claude-haiku-5-5", inputPricePerMillion: 0.1, outputPricePerMillion: 0.5 };
+  const claude = (extra: Record<string, unknown>): Record<string, unknown> => ({
+    kind: "claude",
+    options: { ...options, ...extra },
+    instruction: "Judge whether a person is needed.",
+    threshold: 0.6,
+    timeLimitMs: 2000,
+  });
+  const read = (model: unknown) => withFile(JSON.stringify({ model }), (path) => readConfiguration(path));
+  const message = (model: unknown) =>
+    withFile(JSON.stringify({ model }), (path) => {
+      try {
+        readConfiguration(path);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return "";
+    });
+  const good = await read(claude({ thinking: "disabled" }));
+  expect(good.modelKind).toBe("claude");
+  expect(good.model?.description).toEqual({ kind: "claude", options: { ...options, thinking: "disabled" } });
+  // With no setting the options stay as they were.
+  expect((await read(claude({}))).model?.description).toEqual({ kind: "claude", options });
+  for (const value of ["enabled", "adaptive", "Disabled", "", true, false, 0, null, { type: "disabled" }, ["disabled"]]) {
+    expect(await message(claude({ thinking: value })), JSON.stringify(value)).toContain("model.options.thinking");
+  }
+  // The setting belongs to the kind claude only.
+  const jev = {
+    kind: "jev",
+    options: { model: "jev-1.14.0", url: "https://jev.example.test/v1/systemone", inputPricePerMillion: 0.042, thinking: "disabled" },
+    instruction: "i",
+    threshold: 0.5,
+    timeLimitMs: 100,
+  };
+  expect(await message(jev)).toContain("model.options.thinking");
+});
+
 // intents/work-item-106.md, check 11
 test("the model of the kind jev is checked by its options", async () => {
   const jev = (options: Record<string, unknown> = {}, values: Record<string, unknown> = {}): Record<string, unknown> => ({
