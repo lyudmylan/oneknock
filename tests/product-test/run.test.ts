@@ -670,34 +670,50 @@ server.listen(0, "127.0.0.1", () => {
 process.on("SIGTERM", () => process.exit(0));
 `;
 
-// The calls of the fake `docker` in each run of the two tests below, for check 5.
-const dockerRuns: string[][][] = [];
-
 async function withFakeDocker(mode: FakeDockerMode, body: () => Promise<void>): Promise<string[][]> {
   const docker = await installFakeDocker(mode, 54321);
   try {
     await body();
-    const calls = await docker.calls();
-    dockerRuns.push(calls);
-    return calls;
+    return await docker.calls();
   } finally {
     await docker.remove();
   }
 }
 
-// intents/work-item-169.md, check 3
-test("the container of a scenario is removed with its volume at the end of the scenario", async () => {
+// One run of two scenarios that need a database, one that passes and one that fails, with the calls of the fake.
+async function scenarioRun(): Promise<string[][]> {
   const command = await scriptCommand("database-volume.mjs", databaseServer);
   const dir = await scenarioFolder([
     { name: "passes", database: true, events: [event("a", false)], messages: [] } as Scenario,
     { name: "fails", database: true, settings: { MY_STATUS: "500" }, events: [event("a", false)], messages: [] } as Scenario,
   ]);
-  const calls = await withFakeDocker("start", async () => {
+  return withFakeDocker("start", async () => {
     // No provider in the options: the runner uses the default, the container with Docker.
     const results = await runScenarios(options(dir, { command }));
     expect(results[0]?.actual[0]?.identity).toMatch(/^postgres:\/\/postgres:[0-9a-f]+@127\.0\.0\.1:54321\/postgres$/);
     expect(results[1]?.passed).toBe(false);
   });
+}
+
+// The two failed starts, `no-port` and `run-fails`, each with its calls of the fake `docker`.
+async function failedStartRuns(): Promise<string[][][]> {
+  const runs: string[][][] = [];
+  for (const [mode, message] of [
+    ["no-port", /docker port failed: Error: no public port/],
+    ["run-fails", /docker run failed: Error response from daemon: the port cannot be published/],
+  ] as const) {
+    runs.push(
+      await withFakeDocker(mode, async () => {
+        await expect(dockerDatabase.start()).rejects.toThrow(message);
+      }),
+    );
+  }
+  return runs;
+}
+
+// intents/work-item-169.md, check 3
+test("the container of a scenario is removed with its volume at the end of the scenario", async () => {
+  const calls = await scenarioRun();
   // Each scenario starts its own container and removes it with its volume at its end, also the failed one.
   const runs = calls.filter((call) => call[0] === "run");
   expect(runs).toHaveLength(2);
@@ -711,13 +727,7 @@ test("the container of a scenario is removed with its volume at the end of the s
 
 // intents/work-item-169.md, check 4
 test("the container of a scenario is removed with its volume when the start of PostgreSQL fails", async () => {
-  for (const [mode, message] of [
-    ["no-port", /docker port failed: Error: no public port/],
-    ["run-fails", /docker run failed: Error response from daemon: the port cannot be published/],
-  ] as const) {
-    const calls = await withFakeDocker(mode, async () => {
-      await expect(dockerDatabase.start()).rejects.toThrow(message);
-    });
+  for (const calls of await failedStartRuns()) {
     const name = containerName(calls);
     expect(name).toMatch(/^oneknock-product-test-/);
     expect(calls.filter((call) => call[0] === "rm")).toEqual([["rm", "-f", "--volumes", name]]);
@@ -726,8 +736,9 @@ test("the container of a scenario is removed with its volume when the start of P
 });
 
 // intents/work-item-169.md, check 5
-test("the product test removes only the container that it started", () => {
-  // One run of two scenarios, and two failed starts.
+test("the product test removes only the container that it started", async () => {
+  // Its own runs, so the test holds alone: one run of two scenarios, and two failed starts.
+  const dockerRuns = [await scenarioRun(), ...(await failedStartRuns())];
   expect(dockerRuns).toHaveLength(3);
   for (const calls of dockerRuns) {
     const names = calls.filter((call) => call[0] === "run").map((call) => call[call.indexOf("--name") + 1]);
@@ -743,4 +754,4 @@ test("the product test removes only the container that it started", () => {
       }
     }
   }
-});
+}, 60_000);

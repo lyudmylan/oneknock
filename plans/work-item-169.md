@@ -41,7 +41,9 @@ Intent: `intents/work-item-169.md`, checks 1 to 6 (check 7 is manual).
   - `the container of the tests is removed with its volume when the start of PostgreSQL fails` (check 2: the
     modes `no-port` and `run-fails`; the error of the start reaches the caller; the removal is the last call)
   - `the tests remove only the container that they started` (check 5: each `rm` names only the container of the
-    run, and no call is `volume`, `system`, `container`, `image` or `network`, and none has `--filter`)
+    run, and no call is `volume`, `system`, `container`, `image` or `network`, and none has `--filter`; the
+    names `container`, `image`, `network` and `--filter` are stricter than check 5 of the intent; the test makes
+    its own runs, so it holds when it runs alone)
 - `tests/product-test/run.test.ts`:
   - `the container of a scenario is removed with its volume at the end of the scenario` (check 3: two scenarios
     with `database: true` and the default provider, one that passes and one that fails; each container is removed

@@ -8,8 +8,6 @@ import { startTestPostgres, startWithDocker, type TestPostgres } from "./postgre
 
 let server: TestPostgres;
 let port: number;
-// The calls of the fake `docker` in each test of this file, for check 5.
-const allRuns: string[][][] = [];
 
 beforeAll(async () => {
   // The real server starts before the fake `docker` is in PATH.
@@ -34,33 +32,46 @@ async function withFakeDocker(mode: FakeDockerMode, body: () => Promise<void>): 
   const docker = await installFakeDocker(mode, port);
   try {
     await body();
-    const calls = await docker.calls();
-    allRuns.push(calls);
-    return calls;
+    return await docker.calls();
   } finally {
     await docker.remove();
   }
 }
 
-test("the container of the tests is removed with its volume when the tests stop it", async () => {
-  const calls = await withFakeDocker("start", async () => {
+// A good start and a stop, with the calls of the fake `docker`.
+function stopRun(): Promise<string[][]> {
+  return withFakeDocker("start", async () => {
     // The start returns once the server answers on the port that the fake gives.
     const started = await startWithDocker();
     await started.stop();
   });
+}
+
+// The two failed starts, `no-port` and `run-fails`, each with its calls of the fake `docker`.
+async function failedStartRuns(): Promise<string[][][]> {
+  const runs: string[][][] = [];
+  for (const [mode, message] of [
+    ["no-port", /no public port/],
+    ["run-fails", /the port cannot be published/],
+  ] as const) {
+    runs.push(
+      await withFakeDocker(mode, async () => {
+        await expect(startWithDocker()).rejects.toThrow(message);
+      }),
+    );
+  }
+  return runs;
+}
+
+test("the container of the tests is removed with its volume when the tests stop it", async () => {
+  const calls = await stopRun();
   const name = containerName(calls);
   expect(name).toMatch(/^oneknock-test-/);
   expect(calls.filter((call) => call[0] === "rm")).toEqual([["rm", "-f", "--volumes", name]]);
 });
 
 test("the container of the tests is removed with its volume when the start of PostgreSQL fails", async () => {
-  for (const [mode, message] of [
-    ["no-port", /no public port/],
-    ["run-fails", /the port cannot be published/],
-  ] as const) {
-    const calls = await withFakeDocker(mode, async () => {
-      await expect(startWithDocker()).rejects.toThrow(message);
-    });
+  for (const calls of await failedStartRuns()) {
     const name = containerName(calls);
     expect(name).toMatch(/^oneknock-test-/);
     expect(calls.filter((call) => call[0] === "rm")).toEqual([["rm", "-f", "--volumes", name]]);
@@ -69,8 +80,9 @@ test("the container of the tests is removed with its volume when the start of Po
   }
 });
 
-test("the tests remove only the container that they started", () => {
-  // The runs of the two tests above: a stop and two failed starts.
+test("the tests remove only the container that they started", async () => {
+  // Its own runs, so the test holds alone: a stop and two failed starts.
+  const allRuns = [await stopRun(), ...(await failedStartRuns())];
   expect(allRuns).toHaveLength(3);
   for (const calls of allRuns) {
     const name = containerName(calls);
