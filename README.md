@@ -96,6 +96,13 @@ knowledge, the instruction and the model name go to the Claude API. The model an
 and the cost is counted from the tokens of the answer. A missing or wrong key ends oneknock at its start with an
 error that names the variable. A failed call gives a knock, with no retry.
 
+The option `thinking` is optional. With `"thinking": "disabled"` in `options`, the request turns thinking off, so
+the answer spends its output tokens on the number. The default is no setting: thinking is not turned off, the
+request holds no field `thinking`, and the model keeps its own default. Another value ends oneknock at its start
+with an error that names `model.options.thinking`. Not each model accepts thinking off: in the reference of the
+Claude API read on 2026-12-13, `claude-haiku-5-5` accepts it, and `claude-opus-5-5` and `claude-sonnet-5-5`
+refuse it. A refused call is a failure of the model, so oneknock knocks.
+
 ## Connect an iPhone
 
 oneknock sends a knock and a quiet message to an iPhone through the app [Bark](https://github.com/Finb/Bark).
@@ -334,6 +341,7 @@ show that it stopped. It names no scenario.
 | Model | `claude-haiku-5-5`, at 0.1 US dollars for one million input tokens and 0.5 for one million output tokens (the documents of the Claude API in the state of 2026-11-03) | The judgement is one number for one short text; the smallest model is the cheapest and the fastest, and the lab measures whether it is good enough before a larger model is tried. |
 | Threshold | 0.5 | The model gives the probability that a person is needed, and the lab counts a false positive and a false negative alike; 0.5 is the point where a person is more likely needed than not, and it favours neither error before the lab has measured. |
 | Cost limit per day | 1 US dollar | One call is about 0.001 US dollars (an instruction of about 300 tokens, a result and knowledge of a few thousand tokens, an answer of at most 200 tokens), and one run of the four scenarios makes four calls, so the limit allows several hundred runs in a day and still stops a loop that runs away. |
+| Thinking | `"disabled"` (the option `thinking`; with no setting, thinking is not turned off) | The answer is one number with a limit of 200 output tokens, and `claude-haiku-5-5` thinks by default; thinking can spend them so that the answer stops with `max_tokens` before the number, which is a failure of the model and a knock. `claude-haiku-5-5` accepts thinking off; `claude-opus-5-5` and `claude-sonnet-5-5` refuse it, and a refused call is a failure of the model, so oneknock knocks. |
 | Time limit of one call | 10000 ms | A call that passes it gives a knock; a short answer comes well within it. |
 
 The check `node lab/check.ts` starts oneknock with the lab configuration and a placeholder key that is no real key:

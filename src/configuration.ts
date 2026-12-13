@@ -194,13 +194,17 @@ function readModel(item: unknown, field: string): { setting: ModelSetting; kind:
       throw fault(`${field}.options.inputPricePerMillion`, "must be a number of US dollars of at least 0");
     }
   } else if (kind === "claude") {
-    onlyKeys(options, ["model", "inputPricePerMillion", "outputPricePerMillion"], `${field}.options`);
+    onlyKeys(options, ["model", "inputPricePerMillion", "outputPricePerMillion", "thinking"], `${field}.options`);
     readText(options["model"], `${field}.options.model`);
     for (const name of ["inputPricePerMillion", "outputPricePerMillion"]) {
       const price = options[name];
       if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
         throw fault(`${field}.options.${name}`, "must be a number of US dollars of at least 0");
       }
+    }
+    // Optional: the only value turns thinking off. With no key the request holds no field `thinking`.
+    if (Object.hasOwn(options, "thinking") && options["thinking"] !== "disabled") {
+      throw fault(`${field}.options.thinking`, 'must be "disabled" when it is present');
     }
   } else {
     onlyKeys(options, ["file"], `${field}.options`);

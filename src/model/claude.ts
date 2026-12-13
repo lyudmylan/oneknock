@@ -25,6 +25,11 @@ export interface ClaudeOptions {
   timeLimitMs: number;
   /** Gives the API key when a call starts. It throws an error that holds no value when the key is wrong. */
   apiKey: () => string;
+  /**
+   * `"disabled"` turns thinking off: the request holds `thinking` of the type `disabled`. With no value the
+   * request holds no field `thinking`, and the model keeps its own default.
+   */
+  thinking?: "disabled" | undefined;
   /** The address of the API. Only the tests set it. */
   baseURL?: string | undefined;
 }
@@ -148,6 +153,7 @@ export function claudeModel(options: ClaudeOptions): Model {
           system: options.instruction,
           messages: [{ role: "user", content: userMessage(input) }],
           output_config: { format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
+          ...(options.thinking === "disabled" ? { thinking: { type: "disabled" as const } } : {}),
         });
       } catch (error) {
         return { failure: reasonOf(error) };

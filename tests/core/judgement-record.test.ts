@@ -300,6 +300,25 @@ test("a row built from a setting that holds a key or a password holds neither", 
   }
 });
 
+// intents/work-item-168.md, check 4
+test("the record names the setting that turns off thinking with the options of the model", async () => {
+  const options = { model: "claude-haiku-5-5", inputPricePerMillion: 0.1, outputPricePerMillion: 0.5, thinking: "disabled" };
+  // The check of the configuration needs no key: the key is read when a call starts.
+  const configuration = parseConfiguration({
+    model: { kind: "claude", options, instruction: "Judge.", threshold: 0.7, timeLimitMs: 1000 },
+  });
+  const description = configuration.model?.description;
+  expect(description).toEqual({ kind: "claude", options });
+  const record = new MemoryJudgementRecord();
+  const store = new MemoryEventStore();
+  await store.open("event-1", START, T);
+  const model = setting({ confidence: 0.9, output: "o", cost: 0.1 }, { description });
+  await judgeResult(result(), listChannel(), store, model, undefined, { ...recordingOf(record), now: T });
+  const rows = await record.rows();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.model).toEqual({ kind: "claude", options });
+});
+
 test("with no record the judgements give the same messages as before", async () => {
   const run = async (withRecord: boolean): Promise<Message[]> => {
     const channel = listChannel();

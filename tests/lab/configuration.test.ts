@@ -13,7 +13,7 @@ const json = (name: string): Record<string, unknown> => JSON.parse(read(name)) a
 
 type LabModel = {
   kind: string;
-  options: { model: string; inputPricePerMillion: number; outputPricePerMillion: number };
+  options: { model: string; inputPricePerMillion: number; outputPricePerMillion: number; thinking?: string };
   instruction: string;
   threshold: number;
   timeLimitMs: number;
@@ -52,6 +52,17 @@ test("the lab configuration selects a claude model with its prices, its threshol
   expect(configuration.model?.timeLimitMs).toBeGreaterThanOrEqual(1);
   expect(configuration.model?.timeLimitMs).toBeLessThanOrEqual(600000);
   expect(configuration.costLimitPerDay).toBeGreaterThan(0);
+});
+
+// intents/work-item-168.md, check 5
+test("the lab configuration turns off thinking for its claude model", () => {
+  const model = labModel();
+  expect(model.kind).toBe("claude");
+  expect(model.options.model).toBe("claude-haiku-5-5");
+  expect(model.options.thinking).toBe("disabled");
+  // The check of the configuration passes, and the setting stands in the description for the record.
+  const configuration = parseConfiguration(json("lab/configuration.json"));
+  expect(configuration.model?.description).toEqual({ kind: "claude", options: { ...model.options, thinking: "disabled" } });
 });
 
 // intents/work-item-161.md, check 2
