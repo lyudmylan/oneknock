@@ -142,7 +142,10 @@ export function allowedTools(settings: AgentSettings): string[] {
   );
 }
 
-/** The tools that a run refuses by name, on top of the permission mode that refuses each tool not allowed. */
+/** The tools that a run refuses by name, on top of the permission mode that refuses each tool not allowed. The
+ * rules after `Bash(*;*)` refuse a pipe (also `||`), `&` (also `&&` and a run in the background) and a new line. The
+ * rule for a new line holds one real new line character; the run gets it with no shell between. Only a run with the
+ * real Claude Code shows that Claude Code applies it (intents/work-item-164.md, manual check 9). */
 export const DISALLOWED_TOOLS = [
   "Edit",
   "Write",
@@ -159,6 +162,9 @@ export const DISALLOWED_TOOLS = [
   "Bash(*$(*)",
   "Bash(*`*)",
   "Bash(*;*)",
+  "Bash(*|*)",
+  "Bash(*&*)",
+  "Bash(*\n*)",
 ];
 
 /** The permission mode of a run: a tool that is not allowed is refused, not asked for. */

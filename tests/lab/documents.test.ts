@@ -122,11 +122,16 @@ test("the documents say how to start the agent of the lab, its tools and its tim
   ]) {
     expect(section, text).toContain(text);
   }
+  // intents/work-item-164.md, check 3
+  const refusals = ["a pipe (`|`)", "`&`", "a new line"];
+  for (const text of refusals) {
+    expect(section, text).toContain(text);
+  }
   const scenarios = section.split("### Run the lab scenarios")[1] ?? "";
   expect(scenarios).toContain("--agent claude-code");
   const architecture = read("docs/architecture.md");
   const labRow = architecture.split("\n").find((line) => line.startsWith("| oneknock lab |")) ?? "";
-  for (const text of ["lab/agent.ts", "lab/read-lab.ts", "dontAsk", `${limit} seconds`, "queue", "0.0.0.0", "#162"]) {
+  for (const text of ["lab/agent.ts", "lab/read-lab.ts", "dontAsk", `${limit} seconds`, "queue", "0.0.0.0", "#162", ...refusals]) {
     expect(labRow, text).toContain(text);
   }
   expect(read("docs/product.md")).toContain("lab/agent.ts");
