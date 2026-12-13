@@ -25,7 +25,8 @@ Intent: `intents/work-item-164.md`, checks 1 to 9.
    file or a service`: its list of the refused rules that must be there names the three new ones too.
 4. `README.md`, the row "Allowed tools" of the section of the lab agent, and `docs/architecture.md`, the row
    "oneknock lab": name a pipe (`|`), `&` (also `&&` and a run in the background) and a new line among the
-   refusals.
+   refusals. The README row also says that the refusals are a list of known characters and not a proof that a
+   call runs one command only (a carriage return or `${` is not refused by name).
 5. `tests/lab/documents.test.ts`, the test `the documents say how to start the agent of the lab, its tools and its
    time limit`: assert that the section of the README and the row of the architecture name the three new
    refusals. The name and the other assertions stay.
@@ -33,7 +34,8 @@ Intent: `intents/work-item-164.md`, checks 1 to 9.
    `No document change: <reason>`.
 7. The four other points are dropped with their reasons in the change request (intent, "Dropped"); they need no
    file change.
-8. Run `pnpm typecheck`, `pnpm test` and `node product-test/run.ts`.
+8. Run `pnpm exec vitest run tests/lab` (check 4 of the intent), `pnpm typecheck`, `pnpm test` and
+   `node product-test/run.ts`.
 
 ## Files
 
