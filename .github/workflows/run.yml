@@ -9,6 +9,8 @@
 # `run/<number>`, when the contract lets the factory start it, or when a person names the change request.
 # The agent of an answer works on the branch of the run, under the same settings, and a script pushes its
 # commit to that branch.
+# After the gate, a script checks the change for private material. On a hit the agent corrects it once, its
+# change joins the one commit of the run, and the change is checked again before the publish.
 # A planned run: an issue that names no intent. A first agent, the planner, writes the intent to one file of
 # the folder of the run; a script puts it at its path and puts the folder back; then a second agent, the
 # developer, builds to it. When the intent of a first run has a fault of form, the planner works one more
@@ -402,6 +404,140 @@ jobs:
           fi
           cat "$RUN/gate.txt"
 
+      # The check of private material, with the rules of the gate `private` of the verdict (E36). The step of the gate
+      # left the clone of the organization source; this step removes it when it ends, on each path, so that the agent
+      # of a correction never reads a pattern. A first run checks its text of the change request and the title of the
+      # issue; an answer checks its answers, and a hit in the answers can stay, because the brief of a correction names
+      # the text of the change request. The command `private` chooses that text in the folder of the result of the
+      # agent, and takes the title from the issue that the step "Read the issue and decide whether it is ready" saved:
+      # the step reads nothing from the code host. A file of the folder that is missing or a link adds no text. On a
+      # hit the step writes the brief of a correction and makes the folder ready for it: the branch goes back to its
+      # base with the changes of the first turn in the folder, a copy of .git is made, and the files of the agent come
+      # back to `.charter-run/`. The command `result` of the step after the correction then makes the one commit of
+      # the run, so no pushed commit holds the removed text. A Charter with no command `private` checks nothing, and
+      # the verdict checks the text after the publish. A Charter with the command and without its option `--result`,
+      # the version 0.3.77, stops the run with one line.
+      - name: Check the result for private material
+        id: private
+        env:
+          INTENT: ${{ steps.ready.outputs.intent }}
+          ANSWER: ${{ needs.decide.outputs.start }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          BASE=$(cat "$RUN/base")
+          SOURCE=$(python3 "$CHARTER_SCRIPTS/charter_check.py" source "$RUN/charter.toml") || { echo "$SOURCE" | tee "$RUN/reason"; exit 2; }
+          readarray -t S <<< "$SOURCE"
+          trap 'rm -rf "${S[3]}"' EXIT
+          if ! HELP=$(python3 "$CHARTER_SCRIPTS/charter_run.py" private --help 2>&1); then
+            echo "$HELP"
+            if [[ "$HELP" == *"invalid choice: 'private'"* ]]; then
+              echo "the command private of Charter gave no answer, its error is above: the run publishes with no check of private material, and the verdict checks the text"
+              echo "again=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "the probe of the command private of Charter failed, its error is above: the run stops" | tee "$RUN/reason"
+            exit 2
+          fi
+          if [[ "$HELP" != *"--result"* ]]; then
+            echo "the command private of Charter has no option --result, a version before 0.3.78: the run stops" | tee "$RUN/reason"
+            exit 2
+          fi
+          ANSWERED=()
+          if [ "${ANSWER:-}" = "true" ]; then ANSWERED=(--answer); fi
+          CODE=0
+          python3 "$CHARTER_SCRIPTS/charter_run.py" private --contract "$RUN/charter.toml" --root . --base "$BASE" \
+            --result "$RUN/out/agent" --issue "$RUN/issue.json" "${ANSWERED[@]}" > "$RUN/private.txt" || CODE=$?
+          rm -rf "${S[3]}"
+          cat "$RUN/private.txt"
+          if [ "$CODE" = 0 ]; then
+            echo "again=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "$CODE" != 1 ]; then
+            cp "$RUN/private.txt" "$RUN/reason"
+            exit 2
+          fi
+          python3 "$CHARTER_SCRIPTS/charter_run.py" brief --issue "$RUN/issue.json" --intent "$INTENT" \
+            --private "$RUN/private.txt" --out "$RUN/private-brief.md"
+          git -c core.hooksPath=/dev/null reset --quiet --soft "$BASE"
+          cp -a ".git" "$RUN/git"
+          if [ -d "$RUN/out/agent" ] && [ ! -L "$RUN/out/agent" ]; then cp -a "$RUN/out/agent" .charter-run; fi
+          echo "again=true" >> "$GITHUB_OUTPUT"
+
+      # The agent of a correction: the step "Run the agent", with the brief of a correction as its input and a result
+      # file of its own. The organization source is not on the machine. The copy of .git, made in the step before,
+      # replaces the .git of the folder after it.
+      - name: Run the agent for the correction
+        id: correction
+        if: steps.private.outputs.again == 'true'
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          MODEL: ${{ steps.settings.outputs.developer_model }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          SETTINGS=$(cat "$RUN/settings.json")
+          # The agent gets no file of the commands of the runner. A command of the contract that writes the summary
+          # of a step when the runner names its file would fail in the sandbox: the file is outside this folder.
+          env -u GITHUB_STEP_SUMMARY -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE \
+            claude -p ${MODEL:+--model "$MODEL"} --settings "$SETTINGS" --max-turns "$MAX_TURNS" --output-format json < "$RUN/private-brief.md" > "$RUN/agent-private.json"
+
+      # The result of the correction becomes the one commit of the run on its base, with the message of the step that
+      # took the result of the agent. A failed correction ends the run with no publish. The gate of the boundary and
+      # the check of private material run again, with the source fetched again; its clone is removed when the step
+      # ends. The command `private` chooses the text as in the step of the check. A hit that stays publishes, and the
+      # verdict gives the merge to a person (E36).
+      - name: Take and check the result of the correction
+        id: corrected
+        if: steps.private.outputs.again == 'true'
+        env:
+          CHARTER_ORG_TOKEN: ${{ secrets.CHARTER_ORG_TOKEN }}
+          ANSWER_ROUND: ${{ needs.decide.outputs.round }}
+          ANSWER: ${{ needs.decide.outputs.start }}
+          PLANNER: ${{ steps.planner_brief.outputs.planner }}
+          PLANNED: ${{ steps.ready.outputs.planned }}
+          INTENT: ${{ steps.ready.outputs.intent }}
+        run: |
+          RUN="$RUNNER_TEMP/run"
+          BASE=$(cat "$RUN/base")
+          HELD=()
+          if [ "${PLANNED:-}" = "true" ]; then HELD=(--planned "$INTENT"); fi
+          if ! python3 "$CHARTER_SCRIPTS/charter_run.py" result --agent "$RUN/agent-private.json" --root . --base "$BASE" \
+            --issue "$RUN/issue.json" --git-dir "$RUN/git" --out "$RUN/out" ${ANSWER_ROUND:+--answer-round "$ANSWER_ROUND"} \
+            "${HELD[@]}" > "$RUN/result.txt"; then
+            cp "$RUN/result.txt" "$RUN/reason"
+            cat "$RUN/result.txt"
+            exit 1
+          fi
+          cat "$RUN/result.txt"
+          SOURCE=$(python3 "$CHARTER_SCRIPTS/charter_check.py" source "$RUN/charter.toml") || { echo "$SOURCE" | tee "$RUN/reason"; exit 2; }
+          readarray -t S <<< "$SOURCE"
+          trap 'rm -rf "${S[3]}"' EXIT
+          rm -rf "${S[3]}"
+          git -c core.hooksPath=/dev/null clone --quiet "${S[0]/https:\/\//https://x-access-token:${CHARTER_ORG_TOKEN}@}" "${S[3]}"
+          git -c core.hooksPath=/dev/null -C "${S[3]}" remote set-url origin "${S[0]}"
+          GATE=()
+          if [ "${PLANNER:-}" = "true" ]; then GATE=(--root . --planned "$INTENT" --planned-copy "$RUN/planned/intent.md"); fi
+          if ! python3 "$CHARTER_SCRIPTS/charter_gate.py" boundary --contract "$RUN/charter.toml" --changed "$RUN/out/changed" \
+            "${GATE[@]}" > "$RUN/gate.txt"; then
+            cp "$RUN/gate.txt" "$RUN/reason"
+            cat "$RUN/gate.txt"
+            exit 1
+          fi
+          cat "$RUN/gate.txt"
+          ANSWERED=()
+          if [ "${ANSWER:-}" = "true" ]; then ANSWERED=(--answer); fi
+          CODE=0
+          python3 "$CHARTER_SCRIPTS/charter_run.py" private --contract "$RUN/charter.toml" --root . --base "$BASE" \
+            --result "$RUN/out/agent" --issue "$RUN/issue.json" "${ANSWERED[@]}" > "$RUN/private-after.txt" || CODE=$?
+          cat "$RUN/private-after.txt"
+          if [ "$CODE" = 1 ]; then
+            echo "private material stays after the correction: the run publishes, and the verdict gives the merge to a person"
+          elif [ "$CODE" != 0 ]; then
+            cp "$RUN/private-after.txt" "$RUN/reason"
+            exit 2
+          fi
+
       # The secret CHARTER_RUN_TOKEN is a token that a person creates: a change request that the token of the
       # workflow opens starts no workflow on the code host. After the push, the block of the run, with the commit
       # that was pushed, goes at the end of the text of the change request. In a planned run the text begins
@@ -430,7 +566,7 @@ jobs:
           # The commands `record` and `outcome` of this workflow name the file of the second try of the planner in
           # each case. The script gives nothing for a file that is not there, so a run with no second try is no fault.
           if COMMIT=$(git -c core.hooksPath=/dev/null rev-parse HEAD) \
-            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --commit "$COMMIT" > "$RUN/block.md"; then
+            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --agent "$RUN/agent-private.json" --commit "$COMMIT" > "$RUN/block.md"; then
             echo >> "$RUN/body.md"
             cat "$RUN/block.md" >> "$RUN/body.md"
           else
@@ -469,7 +605,7 @@ jobs:
           gh auth setup-git
           git -c core.hooksPath=/dev/null push --quiet origin "HEAD:refs/heads/$BRANCH"
           if COMMIT=$(git -c core.hooksPath=/dev/null rev-parse HEAD) \
-            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --commit "$COMMIT" > "$RUN/block.md"; then
+            && python3 "$CHARTER_SCRIPTS/charter_run.py" record --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --agent "$RUN/agent-private.json" --commit "$COMMIT" > "$RUN/block.md"; then
             echo >> "$RUN/body.md"
             cat "$RUN/block.md" >> "$RUN/body.md"
           else
@@ -502,7 +638,10 @@ jobs:
       # for the same commit. The comment of the answer on the small points holds the line `Small points:`
       # when the step that moves the points passed, so that no second one starts. After a published planned
       # run, the issue gets the line `Intent:` of its intent, so that the verdict and the reviewers find it; no
-      # other line of the issue changes.
+      # other line of the issue changes. When the command `outcome` gives no comment, as with no scripts, the step
+      # writes the first lines of that comment itself, so that a comment goes out in each case. The reason goes on
+      # one line with single spaces before both, as the command writes it, so this copy gives the same lines; a test
+      # compares the two.
       - name: Write the outcome on the issue
         if: always()
         env:
@@ -519,7 +658,8 @@ jobs:
           RUN="$RUNNER_TEMP/run"
           mkdir -p "$RUN"
           if [ -n "$URL" ]; then STATE=published; else STATE=blocked; fi
-          REASON=$(cat "$RUN/reason" 2>/dev/null || true)
+          REASON=$(cat "$RUN/reason" 2>/dev/null | tr -s '[:space:]' ' ' || true)
+          if [[ "$REASON" =~ ^\ *(.*[^ ])\ *$ ]]; then REASON="${BASH_REMATCH[1]}"; else REASON=""; fi
           [ -n "$REASON" ] || REASON="the run stopped before its result; the log of the job names the cause"
           TARGET="$ISSUE"
           ANSWERED=()
@@ -530,7 +670,7 @@ jobs:
             if [ -n "$URL" ]; then STATE=answered; fi
           fi
           if ! python3 "$CHARTER_SCRIPTS/charter_run.py" outcome --state "$STATE" --reason="$REASON" \
-            --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --url="$URL" "${ANSWERED[@]}" > "$RUN/comment.md"; then
+            --agent "$RUN/agent.json" --agent "$RUN/planner.json" --agent "$RUN/planner-again.json" --agent "$RUN/agent-private.json" --url="$URL" "${ANSWERED[@]}" > "$RUN/comment.md"; then
             echo "<!-- charter-run -->" > "$RUN/comment.md"
             echo "Outcome: $STATE" >> "$RUN/comment.md"
             if [ "${ANSWER:-}" = "true" ]; then echo "Answered commit: $ANSWER_COMMIT" >> "$RUN/comment.md"; fi

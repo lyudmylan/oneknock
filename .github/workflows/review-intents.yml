@@ -147,6 +147,9 @@ jobs:
       # reviewer writes the report one more time in a second run of the same round, with the same flags and the same
       # closed list of tools. Code reads the report and names each fault; its reasons hold no word of the report.
       # One second try at most: a second report that is not complete is not posted, and the last step fails the run.
+      # The command `extract` of Charter takes the report out of the final answer, with the marker of this reviewer;
+      # the workflow `review-code` and the review of a local run use the same command. A Charter without its option
+      # `--reviewer`, older than 0.3.71, gives no first report and no second try, and the step that posts posts nothing.
       - name: Check the report of the first try
         id: first
         if: always()
@@ -160,11 +163,10 @@ jobs:
           SECOND=false
           SCRIPT="$RUNNER_TEMP/charter/charter/scripts/charter_review.py"
           DONE="$RUNNER_TEMP/review/done-lines.json"
-          if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ] && [ -f "$SCRIPT" ]; then
-            jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$EXECUTION_FILE" \
-              | awk -v m='<!-- charter-intent-review -->' '{ l[NR] = $0 } !f && index($0, m) { f = NR } NR > 1 && /^Commit:/ && index(l[NR - 1], m) { s = NR - 1 }
-                  END { if (!s) s = f; if (!s) exit; k = 0; while ((i = index(substr(l[s], k + 1), m)) > 0) k += i; print substr(l[s], k); for (n = s + 1; n <= NR; n++) print l[n] }' \
-              > "$RUNNER_TEMP/review/first-report.md"
+          if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ] && ! python3 "$SCRIPT" extract --help | grep -- "--reviewer" >/dev/null; then
+            echo "the command extract of Charter gave no answer, or it has no option --reviewer: no first report and no second try"
+          elif [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
+            python3 "$SCRIPT" extract --reviewer intent --result "$EXECUTION_FILE" --out "$RUNNER_TEMP/review/first-report.md" || true
             if [ ! -s "$RUNNER_TEMP/review/first-report.md" ]; then
               echo "the final answer of the first try holds no report: no line holds the marker of the report" > "$RUNNER_TEMP/review/faults.md"
               SECOND=true
@@ -242,11 +244,13 @@ jobs:
             --allowedTools "Read(./**),Read(/${{ runner.temp }}/charter/**),Read(/${{ runner.temp }}/review/**),Glob(./**),Grep(./**),Bash(git diff:*),Bash(git log:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*)"
             --disallowedTools "Read(//proc/**),Read(./.git/**),Bash(git diff*--ou*),Bash(git log*--ou*),Bash(git diff*--no-i*)"
       # The report is the final answer of the reviewer. This step posts it, so the reviewer needs no command
-      # that writes to the code host. With a marker line that a line `Commit:` follows directly, the text starts at
-      # the last such line. With no such line, it starts at the first line with a marker. In each case it starts
-      # at the last marker of that line. With no marker it posts nothing, and the next step fails the run.
-      # The report of the round is the one of the second try when the second try left a final answer with the
-      # marker, else the one of the first try.
+      # that writes to the code host. The command `extract` of Charter takes the report out of the final answer.
+      # With a marker line that a line `Commit:` follows directly, the text starts at the last such line. With no
+      # such line, it starts at the first line with a marker. In each case it starts at the last marker of that
+      # line. With no marker it posts nothing, and the next step fails the run.
+      # The command `round` gives the report of the round: the one of the second try when the second try left a
+      # final answer with the marker, else the one of the first try. The workflow `review-code` and the review of a
+      # local run use the same commands. A Charter without their option `--reviewer`, older than 0.3.71, posts nothing.
       - name: Post the report of the reviewer
         if: always()
         env:
@@ -257,39 +261,39 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           mkdir -p "$RUNNER_TEMP/review"
-          # The second try writes its record at the place of the record of the first try, and the step before moved
-          # that record away. So a record at that place is the one of the second try, and the report of the first
-          # try comes from the file that the step before saved.
-          if [ -n "$SECOND_FILE" ] && [ -f "$SECOND_FILE" ] \
-            && jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$SECOND_FILE" 2>/dev/null \
-              | grep -q -- "<!-- charter-intent-review -->"; then
-            echo "the report of the round is the report of the second try"
-            jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$SECOND_FILE" \
-              | awk -v m='<!-- charter-intent-review -->' '{ l[NR] = $0 } !f && index($0, m) { f = NR } NR > 1 && /^Commit:/ && index(l[NR - 1], m) { s = NR - 1 }
-                  END { if (!s) s = f; if (!s) exit; k = 0; while ((i = index(substr(l[s], k + 1), m)) > 0) k += i; print substr(l[s], k); for (n = s + 1; n <= NR; n++) print l[n] }' \
-              > "$RUNNER_TEMP/review/report.md"
-          elif [ -s "$RUNNER_TEMP/review/first-report.md" ]; then
-            cp "$RUNNER_TEMP/review/first-report.md" "$RUNNER_TEMP/review/report.md"
-          elif [ -z "$FIRST_FILE" ] || [ ! -f "$FIRST_FILE" ]; then
-            # The step before moved the record of the first try to first-record.json only when a second try starts.
-            if [ -f "$RUNNER_TEMP/review/first-record.json" ]; then
-              echo "the second try of the reviewer left no record: no report to post"
-            else
-              echo "the run of the reviewer left no record: no report to post"
+          rm -f "$RUNNER_TEMP/review/second-report.md"
+          : > "$RUNNER_TEMP/review/report.md"
+          SCRIPT="$RUNNER_TEMP/charter/charter/scripts/charter_review.py"
+          if python3 "$SCRIPT" round --help | grep -- "--reviewer" >/dev/null; then
+            # The second try writes its record at the place of the record of the first try, and the step before moved
+            # that record away. So a record at that place is the one of the second try, and the report of the first
+            # try comes from the file that the step before saved.
+            if [ -n "$SECOND_FILE" ] && [ -f "$SECOND_FILE" ]; then
+              python3 "$SCRIPT" extract --reviewer intent --result "$SECOND_FILE" --out "$RUNNER_TEMP/review/second-report.md" || true
             fi
-            exit 0
+            if [ ! -s "$RUNNER_TEMP/review/first-report.md" ] && [ -n "$FIRST_FILE" ] && [ -f "$FIRST_FILE" ]; then
+              python3 "$SCRIPT" extract --reviewer intent --result "$FIRST_FILE" --out "$RUNNER_TEMP/review/first-report.md" || true
+            fi
+            if [ -s "$RUNNER_TEMP/review/second-report.md" ] || [ -s "$RUNNER_TEMP/review/first-report.md" ]; then
+              python3 "$SCRIPT" round --reviewer intent --first "$RUNNER_TEMP/review/first-report.md" --second "$RUNNER_TEMP/review/second-report.md" \
+                --out "$RUNNER_TEMP/review/report.md" || true
+            elif [ -z "$FIRST_FILE" ] || [ ! -f "$FIRST_FILE" ]; then
+              # The step before moved the record of the first try to first-record.json only when a second try starts.
+              if [ -f "$RUNNER_TEMP/review/first-record.json" ]; then
+                echo "the second try of the reviewer left no record: no report to post"
+              else
+                echo "the run of the reviewer left no record: no report to post"
+              fi
+              exit 0
+            fi
           else
-            jq -r '[.] | flatten | map(select(.type? == "result")) | last | .result // ""' "$FIRST_FILE" \
-              | awk -v m='<!-- charter-intent-review -->' '{ l[NR] = $0 } !f && index($0, m) { f = NR } NR > 1 && /^Commit:/ && index(l[NR - 1], m) { s = NR - 1 }
-                  END { if (!s) s = f; if (!s) exit; k = 0; while ((i = index(substr(l[s], k + 1), m)) > 0) k += i; print substr(l[s], k); for (n = s + 1; n <= NR; n++) print l[n] }' \
-              > "$RUNNER_TEMP/review/report.md"
+            echo "the command round of Charter gave no answer, or it has no option --reviewer: no report to post"
           fi
           # Code reads the answers of the report and writes the line of the highest open severity: the reviewer
           # chooses no severity. A report that lacks an answer is not complete, and it is not posted.
           # With the file of the lines, the report answers question 9 for each intent that has a line.
-          SCRIPT="$RUNNER_TEMP/charter/charter/scripts/charter_review.py"
           DONE="$RUNNER_TEMP/review/done-lines.json"
-          if [ -s "$RUNNER_TEMP/review/report.md" ] && [ -f "$SCRIPT" ]; then
+          if [ -s "$RUNNER_TEMP/review/report.md" ]; then
             if [ -f "$DONE" ]; then
               set -- --done "$DONE"
             fi
@@ -323,7 +327,15 @@ jobs:
             echo "the reviewer posted no report on change request #$PR_NUMBER: the run fails and is no round; rerun it"
             exit 1
           fi
-          if ! echo "$ANSWER" | tail -n +2 | grep -Eq "^Commit: $HEAD_SHA[[:space:]]*$"; then
+          # The command `commit` of Charter says whether the newest report names the head commit in the line `Commit:`
+          # directly under its marker line, the line that the verdict and the decision on an answer read. A Charter
+          # without the command, older than 0.3.78, cannot say it, and the run fails: a run with no report that names
+          # the head commit is no round.
+          if ! python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" commit --help >/dev/null; then
+            echo "the command commit of Charter gave no answer, its error is above: no check of the line Commit: of the newest report, so the run fails and is no round"
+            exit 1
+          fi
+          if ! echo "$ANSWER" | tail -n +2 | python3 "$RUNNER_TEMP/charter/charter/scripts/charter_review.py" commit --report - --commit "$HEAD_SHA" --reviewer intent; then
             echo "the newest report on change request #$PR_NUMBER has no line Commit: $HEAD_SHA, the head commit: the run fails and is no round; rerun it"
             exit 1
           fi
