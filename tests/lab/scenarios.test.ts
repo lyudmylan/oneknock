@@ -14,7 +14,7 @@ import {
   type LabRequest,
   type RecordedMessage,
 } from "../../lab/scenarios.ts";
-import { CLOSED_BEFORE_RESULT_RULE, modelFailureRule, modelKnockRule, modelQuietRule } from "../../src/core/result.ts";
+import { CLOSED_BEFORE_RESULT_RULE, MODEL_RULE_START, modelFailureRule,modelKnockRule, modelQuietRule } from "../../src/core/result.ts";
 import { TIME_LIMIT_RULE } from "../../src/core/time-limit.ts";
 
 const root = join(import.meta.dirname, "..", "..");
@@ -545,6 +545,14 @@ test("the result of each scenario names the rule, the model, the time limit or t
   expect(by.failure).toMatchObject({ action: "knock", decidedBy: "rule", modelJudged: false });
   expect(by.other).toMatchObject({ action: "no-knock", decidedBy: "rule", modelJudged: false, rules: ["a quiet rule of the configuration"] });
   expect(by.none).toMatchObject({ action: "no-knock", decidedBy: "no message", modelJudged: false, rules: [] });
+});
+
+// intents/work-item-178.md, check 5: the command takes the rule texts from the core and holds no copy of them.
+test("the scenario command holds no copy of the rule texts of the core", () => {
+  const source = readFileSync(join(root, "lab", "scenarios.ts"), "utf8");
+  for (const text of [TIME_LIMIT_RULE, CLOSED_BEFORE_RESULT_RULE, MODEL_RULE_START]) {
+    expect(source, text).not.toContain(text);
+  }
 });
 
 // intents/work-item-178.md, check 6

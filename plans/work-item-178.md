@@ -54,8 +54,8 @@ Intent: `intents/work-item-178.md`, checks 1 to 10 (checks 11 and 12 are manual)
    - `short-chaos-latency.json`: `start` `POST /chaos/enable` with `failure_rate` 0 and `extra_latency_ms` 3000;
      `requests` `GET /products/1`; `stopAfterMs` 5000; `end` `POST /chaos/disable`; no `after`. Reasons: an
      answer of 3 seconds is three times the limit of `MeanAnswerTimeHigh` (warning), so a few fast reads of the
-     agent on `/products` do not bring the mean below 1 second before the result (about 5 slow answers hold 15
-     seconds); 3000 ms stays below the time limit of 5000 ms of one request of the command; the time of the scenario counts
+     agent on `/products` do not bring the mean below 1 second before the result (5 slow answers, in about 20
+     seconds of chaos mode); 3000 ms stays below the time limit of 5000 ms of one request of the command; the time of the scenario counts
      the pauses only, so a pause and a slow request are one step: 5000 ms gives 5 slow answers (3 seconds and a pause
      of 1 second each), about 20 seconds of chaos mode, which ends before or near the result of the agent. The alert stays about one minute after the last slow
      answer, so the result of the agent comes before its end. No `after`, as the intent says: fast answers would
@@ -82,6 +82,7 @@ Intent: `intents/work-item-178.md`, checks 1 to 10 (checks 11 and 12 are manual)
 
 - `tests/lab/scenarios.test.ts` (the fake lab keeps the `rule` of each record line, logs the control requests,
   and can answer a control request with a status or with none):
+  - Added: `the scenario command holds no copy of the rule texts of the core` (check 5)
   - Added: `a short fault is turned on once, stops after its time, and is turned off once` (check 1)
   - Added: `the end requests of a short fault are sent also after a knock or a failure` (check 2)
   - Added: `a failed request that turns a fault on or off stops the run` (check 2)
