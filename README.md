@@ -452,7 +452,8 @@ alert of one run could be still firing when the next run starts. Three things ke
   until the alert rules were evaluated after that sample (`lastEvaluation` of each group at `/api/v1/rules`). A
   sample with the value 0, or one from before the restart, does not end the wait. The times are compared with no
   margin, because the host and the containers share one clock and an error only costs one more scrape. Its limit is
-  the limit of the wait for a quiet lab, `--quiet-limit-ms` or `LAB_QUIET_LIMIT_MS`, counted on its own. A wait
+  the limit of the wait for a quiet lab, `--quiet-limit-ms` or `LAB_QUIET_LIMIT_MS`, counted on its own, so the two waits together can take up to twice
+  that limit. A wait
   that passes it stops the command with exit code 1, an error that names the scenario, the run and what Prometheus
   did not show (no sample of the lab service up after its restart, or no evaluation of the alert rules after it),
   and no result file. Then comes the wait for a quiet lab, so an alert of the restart that still fires or is pending
