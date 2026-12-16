@@ -8,17 +8,27 @@ import { startTestPostgres, startWithDocker, type TestPostgres } from "./postgre
 
 let server: TestPostgres;
 let port: number;
+let adminUrl: string;
+
+// Makes a superuser role with login only when no role of that name is there. A role that is there is left as it
+// is: with the image `postgres:16`, the role `postgres` exists already and is a superuser with login.
+async function ensureSuperuser(client: pg.Client, name: string): Promise<void> {
+  const found = await client.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [name]);
+  if (found.rowCount === 0) await client.query(`CREATE ROLE ${client.escapeIdentifier(name)} SUPERUSER LOGIN`);
+}
 
 beforeAll(async () => {
   // The real server starts before the fake `docker` is in PATH.
   server = await startTestPostgres();
-  const url = new URL(await server.newDatabase());
+  adminUrl = await server.newDatabase();
+  const url = new URL(adminUrl);
   port = Number(url.port);
-  // The code under test connects as `postgres`, the user of the image; the server trusts each password.
+  // The code under test connects as `postgres`, the user of the image; the server trusts each password. With
+  // the binaries the role is missing and is made; with the image it is there and is kept.
   const admin = new pg.Client({ connectionString: url.toString() });
   await admin.connect();
   try {
-    await admin.query("CREATE ROLE postgres SUPERUSER LOGIN");
+    await ensureSuperuser(admin, "postgres");
   } finally {
     await admin.end();
   }
@@ -62,6 +72,25 @@ async function failedStartRuns(): Promise<string[][][]> {
   }
   return runs;
 }
+
+test("the role of the tests is made when it is missing and kept when it is there", async () => {
+  // A role of this run, missing on both kinds of server; the role `postgres` of the image cannot be dropped.
+  const name = `oneknock_role_${process.pid}_${Date.now()}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  const role = async (): Promise<unknown[]> =>
+    (await admin.query("SELECT rolsuper, rolcanlogin FROM pg_roles WHERE rolname = $1", [name])).rows;
+  try {
+    expect(await role()).toEqual([]);
+    await ensureSuperuser(admin, name);
+    expect(await role()).toEqual([{ rolsuper: true, rolcanlogin: true }]);
+    await expect(ensureSuperuser(admin, name)).resolves.toBeUndefined();
+    expect(await role()).toEqual([{ rolsuper: true, rolcanlogin: true }]);
+  } finally {
+    await admin.query(`DROP ROLE IF EXISTS ${admin.escapeIdentifier(name)}`);
+    await admin.end();
+  }
+});
 
 test("the container of the tests is removed with its volume when the tests stop it", async () => {
   const calls = await stopRun();
