@@ -1,16 +1,19 @@
 // The scenario command of the lab, against a lab that the test replaces: no Docker and no model.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   main,
   readRecordText,
   readScenario,
   readScenarios,
+  realLab,
   resolveSettings,
   type Lab,
   type LabRequest,
@@ -43,7 +46,16 @@ type Response = RecordedMessage["level"] | Written | Written[] | undefined;
  * `answerEachRun`, a path answers again after each new start of the lab service. `controlStatus` gives the status of
  * a request that turns a fault on or off, or undefined for no answer. `alerts` gives the alerts that fire for each
  * call of `activeAlerts`, in order, and then none; while it is set, each call is in the log.
+ *
+ * The fake Prometheus (#183): `ups` gives the answers of `serviceUp` in order, and then `up`: `none` (no sample),
+ * `down` (the value 0 after the restart), `old` (the value 1 from before the restart), or `up` (the value 1 after the
+ * restart). `evaluations` gives the answers of `lastRuleEvaluation` in order, and then `after`: an evaluation
+ * `before` or `after` the last sample of up. While one is set, each of its calls is in the log. By default each
+ * restart gives a sample of up after it and an evaluation after that sample, with no line in the log.
  */
+type UpAnswer = "none" | "down" | "old" | "up";
+type EvaluationAnswer = "before" | "after";
+
 class FakeLab implements Lab {
   log: string[] = [];
   record: RecordedMessage[] = [];
@@ -55,6 +67,34 @@ class FakeLab implements Lab {
   answerEachRun = false;
   /** The number of new starts of the lab service so far: the number of the run of the run that goes on. */
   restarts = 0;
+  ups: UpAnswer[] | undefined;
+  evaluations: EvaluationAnswer[] | undefined;
+  /** The time of the last new start of the lab service. */
+  restartedAt = 0;
+  /** The time of the last sample of up that the fake Prometheus gave. */
+  private upAt = 0;
+  async serviceUp() {
+    const answer = this.ups === undefined ? "up" : (this.ups.shift() ?? "up");
+    if (this.ups !== undefined) {
+      this.log.push(`up ${answer}`);
+    }
+    // A scrape after the restart has a time after the time that the command takes when the restart returns.
+    const after = this.restartedAt + 5000;
+    if (answer === "none") {
+      return undefined;
+    }
+    if (answer === "up") {
+      this.upAt = after;
+    }
+    return answer === "old" ? { time: this.restartedAt - 5000, up: true } : { time: after, up: answer === "up" };
+  }
+  async lastRuleEvaluation() {
+    const answer = this.evaluations === undefined ? "after" : (this.evaluations.shift() ?? "after");
+    if (this.evaluations !== undefined) {
+      this.log.push(`evaluation ${answer}`);
+    }
+    return answer === "after" ? this.upAt + 5000 : this.upAt - 1;
+  }
   async activeAlerts() {
     if (this.alerts === undefined) {
       return [];
@@ -74,6 +114,7 @@ class FakeLab implements Lab {
     this.log.push("restart");
     this.current = "";
     this.restarts += 1;
+    this.restartedAt = Date.now();
   }
   async stopService() {
     this.log.push("stop");
@@ -979,4 +1020,219 @@ test("a wait for a quiet lab that passes its limit stops the run and writes no r
   const none = resolveSettings(["--env-file", join(dir, "missing"), "s", "r.json"], dir);
   expect(none.options.quietLimitMs).toBeUndefined();
   expect(none.settings.prometheusUrl).toBe("http://127.0.0.1:9090");
+});
+
+// intents/work-item-183.md, check 1
+test("a run waits until Prometheus has seen the lab service up after its restart", async () => {
+  const lab = new FakeLab((c) => (c === "/a" ? "knock" : undefined));
+  // No sample, then the target down, then a sample of up from before the restart, then up after it.
+  lab.ups = ["none", "down", "old", "up"];
+  lab.evaluations = [];
+  const { code } = await runRuns(folderWith({ "a.json": scenario("a", "person", "defect", "/a") }), lab, { waitMs: 20, intervalMs: 10 });
+  expect(code).toBe(0);
+  expect(steps(lab)).toEqual([
+    "restart",
+    "up none",
+    "pause 10",
+    "up down",
+    "pause 10",
+    "up old",
+    "pause 10",
+    "up up",
+    "evaluation after",
+    "send GET /a",
+  ]);
+
+  // A second run waits again after its own restart: the sample of up of the run before does not end it.
+  const twice = new FakeLab((c) => (c === "/a" ? "knock" : undefined));
+  twice.answerEachRun = true;
+  twice.ups = ["up", "old", "up"];
+  twice.evaluations = [];
+  const folder = folderWith({ "a.json": scenario("a", "person", "defect", "/a") });
+  const second = await runRuns(folder, twice, { waitMs: 20, intervalMs: 10, runs: 2 });
+  expect(second.code).toBe(0);
+  expect(steps(twice)).toEqual([
+    "restart",
+    "up up",
+    "evaluation after",
+    "send GET /a",
+    "restart",
+    "up old",
+    "pause 10",
+    "up up",
+    "evaluation after",
+    "send GET /a",
+  ]);
+});
+
+// intents/work-item-183.md, check 2
+test("a run waits for one evaluation of the rules after the lab service is up and for the end of the alert of the restart", async () => {
+  const lab = new FakeLab((c) => (c === "/a" ? "knock" : undefined));
+  lab.ups = [];
+  // The rules were last evaluated before the sample of up; the next evaluation still shows the alert of the restart.
+  lab.evaluations = ["before", "before", "after"];
+  lab.alerts = [["TargetDown"], ["TargetDown"], []];
+  const { code } = await runRuns(folderWith({ "a.json": scenario("a", "person", "defect", "/a") }), lab, { waitMs: 20, intervalMs: 10 });
+  expect(code).toBe(0);
+  expect(steps(lab)).toEqual([
+    "restart",
+    "up up",
+    "evaluation before",
+    "pause 10",
+    "evaluation before",
+    "pause 10",
+    "evaluation after",
+    "alerts TargetDown",
+    "pause 10",
+    "alerts TargetDown",
+    "pause 10",
+    "alerts ",
+    "send GET /a",
+  ]);
+});
+
+// intents/work-item-183.md, check 3
+test("an alert that the restart of the lab service raises does not give the next run its action", async () => {
+  // Only the clock is faked: a pause of the fake lab moves it, so the wait after the restart takes its time.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-16T10:00:00Z") });
+  try {
+    // Each restart takes the target down for one scrape; the evaluation after it fires TargetDown, whose knock by
+    // the urgent rule lands in the record only after the start of the run, with the start of the alert.
+    class RestartLab extends FakeLab {
+      private targetDownAt = 0;
+      private reads = 0;
+      override async restartService() {
+        await super.restartService();
+        this.ups = ["down", "up"];
+        this.alerts = [["TargetDown"], []];
+        this.reads = 0;
+      }
+      override async serviceUp() {
+        const sample = await super.serviceUp();
+        if (sample !== undefined && !sample.up) {
+          this.targetDownAt = Date.now();
+        }
+        return sample;
+      }
+      override async pause(ms: number) {
+        await super.pause(ms);
+        vi.setSystemTime(Date.now() + ms);
+      }
+      override async readRecord() {
+        // The first read of a run marks its start in the record; the knock of the restart comes after it.
+        if (++this.reads === 2) {
+          this.record.push({ level: "knock", rule: RULE, startTime: new Date(this.targetDownAt).toISOString() });
+        }
+        return super.readRecord();
+      }
+    }
+    const lab = new RestartLab(() => ({ level: "quiet message", rule: modelQuietRule(0.1, 0.5) }));
+    lab.answerEachRun = true;
+    const { code, result } = await runRuns(folderWith({ "a.json": scenario("a", "no-person", "healthy", "/a") }), lab, {
+      waitMs: 10000,
+      intervalMs: 5000,
+      runs: 3,
+    });
+    expect(code).toBe(0);
+    const [row] = result.scenarios;
+    expect(row.runs).toHaveLength(3);
+    for (const one of row.runs) {
+      expect(one).toEqual({
+        action: "no-knock",
+        right: true,
+        decidedBy: "model",
+        modelJudged: true,
+        rules: [modelQuietRule(0.1, 0.5)],
+        modelNumbers: [0.1],
+      });
+    }
+    expect(row.rules).not.toContain(RULE);
+    expect(result.falsePositives).toBe(0);
+    // The knocks of the restarts are in the record, and each run waited through its restart before its requests.
+    expect(lab.record.filter((m) => m.level === "knock")).toHaveLength(3);
+    const all = steps(lab);
+    expect(all.slice(0, all.indexOf("send GET /a") + 1)).toEqual([
+      "restart",
+      "up down",
+      "pause 5000",
+      "up up",
+      "alerts TargetDown",
+      "pause 5000",
+      "alerts ",
+      "send GET /a",
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// intents/work-item-183.md, check 4
+test("a wait for the lab service after its restart that passes its limit stops the run and writes no result file", async () => {
+  const twoScenarios = () =>
+    folderWith({ "a.json": scenario("a", "person", "defect", "/a"), "b.json": scenario("b", "person", "defect", "/b") });
+  // Before the second scenario, Prometheus shows the target down until past the limit.
+  const down = new FakeLab((c) => (c === "/a" ? "knock" : undefined));
+  down.ups = ["up", ...Array.from({ length: 10 }, (): UpAnswer => "down")];
+  const first = await runRuns(twoScenarios(), down, { waitMs: 20, intervalMs: 10, quietLimitMs: 25 });
+  expect(first.code).toBe(1);
+  expect(first.lines.join("\n")).toContain('scenario "b", run 1');
+  expect(first.lines.join("\n")).toContain("no sample of the lab service up after its restart");
+  expect(existsSync(first.file)).toBe(false);
+  expect(steps(down).slice(-8)).toEqual(["restart", "up down", "pause 10", "up down", "pause 10", "up down", "pause 5", "up down"]);
+  expect(down.log).not.toContain("send GET /b");
+
+  // Up after the restart, but no evaluation of the rules after it.
+  const late = new FakeLab((c) => (c === "/a" ? "knock" : undefined));
+  late.evaluations = ["after", ...Array.from({ length: 10 }, (): EvaluationAnswer => "before")];
+  const second = await runRuns(twoScenarios(), late, { waitMs: 20, intervalMs: 10, quietLimitMs: 25 });
+  expect(second.code).toBe(1);
+  expect(second.lines.join("\n")).toContain('scenario "b", run 1');
+  expect(second.lines.join("\n")).toContain("no evaluation of the alert rules after the sample of the lab service up");
+  expect(existsSync(second.file)).toBe(false);
+  expect(late.log).not.toContain("send GET /b");
+
+  // The real lab: an answer of Prometheus that is not in its format stops with an error; a good one is read.
+  let answers: Record<string, unknown> = {};
+  const server = createServer((request, response) => {
+    const path = (request.url ?? "").split("?")[0] ?? "";
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify(answers[path] ?? {}));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const real = realLab(
+      {
+        serviceUrl: "http://127.0.0.1:1",
+        project: "p",
+        envFile: "e",
+        composeFile: "c",
+        recordFile: undefined,
+        recordPath: "r",
+        prometheusUrl: `http://127.0.0.1:${port}`,
+        requestTimeoutMs: 2000,
+      },
+      root,
+    );
+    await expect(real.serviceUp()).rejects.toThrow(/Prometheus gave no answer in its format at .*\/api\/v1\/query/);
+    await expect(real.lastRuleEvaluation()).rejects.toThrow(/Prometheus gave no answer in its format at .*\/api\/v1\/rules/);
+    const series = { metric: { job: "lab-service" }, values: [[1797415200, "1"], [1797415205.5, "0"]] };
+    answers = {
+      "/api/v1/query": { status: "success", data: { resultType: "matrix", result: [series] } },
+      "/api/v1/rules": {
+        status: "success",
+        data: { groups: [{ lastEvaluation: "2026-12-16T10:00:10Z" }, { lastEvaluation: "2026-12-16T10:00:07Z" }] },
+      },
+    };
+    expect(await real.serviceUp()).toEqual({ time: 1797415205500, up: false });
+    expect(await real.lastRuleEvaluation()).toBe(Date.parse("2026-12-16T10:00:07Z"));
+    answers["/api/v1/query"] = { data: { resultType: "matrix", result: [] } };
+    expect(await real.serviceUp()).toBeUndefined();
+    answers["/api/v1/query"] = { data: { resultType: "vector", result: [] } };
+    await expect(real.serviceUp()).rejects.toThrow(/in its format/);
+    answers["/api/v1/rules"] = { data: { groups: [{ lastEvaluation: "soon" }] } };
+    await expect(real.lastRuleEvaluation()).rejects.toThrow(/in its format/);
+  } finally {
+    server.close();
+  }
 });

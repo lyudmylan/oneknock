@@ -5,7 +5,10 @@
 // judgement. A short fault is turned on by the scenario, stops after its time, and is turned off (#178).
 // Each scenario runs a set number of times (--runs, 1 by default); before each run the command waits until
 // Prometheus reports no alert that fires or is pending, and a run counts only the messages whose `startTime` is at
-// or after its start, so no alert of one run reaches the next (#181).
+// or after its start, so no alert of one run reaches the next (#181). Before that wait, after the new start of the
+// lab service, the command waits until Prometheus holds a sample of `up` of the lab service with the value 1 after
+// the restart and has evaluated the alert rules after that sample, so an alert that the restart raises, such as
+// `TargetDown`, starts before the start of the run and does not count for it (#183).
 // The flags: --service-url, --project, --env-file, --compose-file, --record-file, --record-path, --wait-ms,
 // --interval-ms, --agent, --runs, --prometheus-url, --quiet-limit-ms. Each one can also come from `lab/.env`
 // (LAB_SERVICE_URL, ..., LAB_AGENT, LAB_RUNS, LAB_PROMETHEUS_URL, LAB_QUIET_LIMIT_MS). It holds no secret.
@@ -55,6 +58,14 @@ export interface RecordedMessage {
   startTime: string;
 }
 
+/** One sample of `up` of the lab service in Prometheus. */
+export interface ServiceSample {
+  /** The time of the scrape, in milliseconds since 1970. */
+  time: number;
+  /** Whether the value is 1: Prometheus reached the lab service. */
+  up: boolean;
+}
+
 /** The access to the lab. The real one uses `docker compose` and HTTP; a test replaces it. */
 export interface Lab {
   /** Starts the lab service again from outside the container, so its counters and stock are at the start. */
@@ -71,6 +82,10 @@ export interface Lab {
   readRecord(): Promise<RecordedMessage[]>;
   /** The names of the alerts that fire or are pending in Prometheus. */
   activeAlerts(): Promise<string[]>;
+  /** The last sample of `up` of the lab service that Prometheus holds, or undefined when it holds none. */
+  serviceUp(): Promise<ServiceSample | undefined>;
+  /** The time of the last evaluation of the alert rules, in milliseconds since 1970, or undefined with no rules. */
+  lastRuleEvaluation(): Promise<number | undefined>;
   /** Waits for the given number of milliseconds. */
   pause(ms: number): Promise<void>;
 }
@@ -82,9 +97,15 @@ export interface Options {
   agent?: string;
   /** The number of runs of each scenario, 1 or more; with none, 1. */
   runs?: number;
-  /** The limit of the wait for a quiet lab before each run, in milliseconds; with none, `QUIET_LIMIT_MS`. */
+  /**
+   * The limit of the wait for a quiet lab before each run, in milliseconds; with none, `QUIET_LIMIT_MS`. The wait for
+   * the lab service after its restart has the same limit, counted on its own.
+   */
   quietLimitMs?: number;
 }
+
+/** The query of Prometheus for the samples of `up` of the lab service: the job of `lab/prometheus.yml`. */
+export const SERVICE_UP_QUERY = 'up{job="lab-service"}[1m]';
 
 /** The default limit of the wait for a quiet lab: three windows of one minute of the alert rules. */
 export const QUIET_LIMIT_MS = 180000;
@@ -333,6 +354,43 @@ async function waitForQuietLab(scenario: Scenario, run: number, lab: Lab, option
   }
 }
 
+/**
+ * Waits until Prometheus has seen the lab service up after its restart at `restartedAt` (a sample of `up` with the
+ * value 1 whose time is after it) and has evaluated the alert rules after that sample. The times are compared with
+ * no margin: the host and the containers share one clock, and an error costs one more scrape or evaluation. The time
+ * is the sum of the pauses; a wait that passes the limit stops the run.
+ */
+async function waitForService(scenario: Scenario, run: number, restartedAt: number, lab: Lab, options: Options): Promise<void> {
+  const limit = options.quietLimitMs ?? QUIET_LIMIT_MS;
+  let waited = 0;
+  const pauseOr = async (missing: string): Promise<void> => {
+    if (waited >= limit) {
+      throw new Error(
+        `scenario "${scenario.name}", run ${run}: the wait for the lab service after its restart passed its limit of ${limit} ms; Prometheus showed ${missing}`,
+      );
+    }
+    const step = Math.min(options.intervalMs, limit - waited);
+    await lab.pause(step);
+    waited += step;
+  };
+  let upAt: number;
+  for (;;) {
+    const sample = await lab.serviceUp();
+    if (sample !== undefined && sample.up && sample.time > restartedAt) {
+      upAt = sample.time;
+      break;
+    }
+    await pauseOr("no sample of the lab service up after its restart");
+  }
+  for (;;) {
+    const evaluated = await lab.lastRuleEvaluation();
+    if (evaluated !== undefined && evaluated > upAt) {
+      return;
+    }
+    await pauseOr("no evaluation of the alert rules after the sample of the lab service up");
+  }
+}
+
 /** Whether a message is of the run that started at `start`: its alert started at or after it, less the margin. */
 function ofRun(message: RecordedMessage, start: number): boolean {
   const time = Date.parse(message.startTime);
@@ -341,7 +399,8 @@ function ofRun(message: RecordedMessage, start: number): boolean {
 
 /**
  * Runs one scenario one time: gives its action and the messages of the record after its start whose alert started
- * in the run. Before the requests it waits for a quiet lab. Requests go on while the wait runs, so a defect keeps
+ * in the run. Before the requests it waits until Prometheus has seen the lab service up after its restart, and then
+ * for a quiet lab. Requests go on while the wait runs, so a defect keeps
  * showing. A short fault sends `start` one time, `requests` until `stopAfterMs`, `end` one time, and `after` until
  * the wait ends; `end` is sent also after a knock, a short wait or a failure.
  */
@@ -352,6 +411,7 @@ async function runScenario(
   options: Options,
 ): Promise<{ action: Action; messages: RecordedMessage[] }> {
   await lab.restartService();
+  await waitForService(scenario, run, Date.now(), lab, options);
   await waitForQuietLab(scenario, run, lab, options);
   const start = Date.now();
   const before = (await lab.readRecord()).length;
@@ -533,7 +593,7 @@ export interface RealSettings {
   /** A record file on this computer; with none, the record is read from the oneknock container. */
   recordFile: string | undefined;
   recordPath: string;
-  /** The address of Prometheus, for its API of alerts. */
+  /** The address of Prometheus, for its API of alerts, of queries and of rules. */
   prometheusUrl: string;
   requestTimeoutMs: number;
 }
@@ -593,6 +653,17 @@ export function realLab(settings: RealSettings, root: string): Lab {
     }
     throw new Error(`the lab service is not ready at ${settings.serviceUrl}/health`);
   };
+  /** Asks the API of Prometheus; an answer that is not JSON, or no answer, is not in its format. */
+  const askPrometheus = async (path: string): Promise<{ data: unknown; wrong: string }> => {
+    const address = `${settings.prometheusUrl}${path}`;
+    const wrong = `Prometheus gave no answer in its format at ${address}`;
+    try {
+      const answer = await fetch(address, { signal: AbortSignal.timeout(settings.requestTimeoutMs) });
+      return { data: await answer.json(), wrong };
+    } catch {
+      throw new Error(wrong);
+    }
+  };
   return {
     async restartService() {
       // A new container for the service, so the counters and the stock are at the start.
@@ -641,15 +712,7 @@ export function realLab(settings: RealSettings, root: string): Lab {
       return readRecordText(text);
     },
     async activeAlerts() {
-      const address = `${settings.prometheusUrl}/api/v1/alerts`;
-      const wrong = `Prometheus gave no answer in its format at ${address}`;
-      let data: unknown;
-      try {
-        const answer = await fetch(address, { signal: AbortSignal.timeout(settings.requestTimeoutMs) });
-        data = await answer.json();
-      } catch {
-        throw new Error(wrong);
-      }
+      const { data, wrong } = await askPrometheus("/api/v1/alerts");
       const alerts = (data as { data?: { alerts?: unknown } } | null)?.data?.alerts;
       if (!Array.isArray(alerts)) {
         throw new Error(wrong);
@@ -658,6 +721,50 @@ export function realLab(settings: RealSettings, root: string): Lab {
         .map((alert) => alert as { state?: unknown; labels?: { alertname?: unknown } } | null)
         .filter((alert) => alert?.state === "firing" || alert?.state === "pending")
         .map((alert) => (typeof alert?.labels?.alertname === "string" ? alert.labels.alertname : JSON.stringify(alert?.labels ?? {})));
+    },
+    async serviceUp() {
+      // A range selector gives the samples with the times of their scrapes; an instant query of `up` would give the
+      // time of the query.
+      const { data, wrong } = await askPrometheus(`/api/v1/query?query=${encodeURIComponent(SERVICE_UP_QUERY)}`);
+      const body = (data as { data?: { resultType?: unknown; result?: unknown } } | null)?.data;
+      if (body?.resultType !== "matrix" || !Array.isArray(body.result)) {
+        throw new Error(wrong);
+      }
+      let last: ServiceSample | undefined;
+      for (const series of body.result as unknown[]) {
+        const values = (series as { values?: unknown } | null)?.values;
+        if (!Array.isArray(values)) {
+          throw new Error(wrong);
+        }
+        for (const pair of values as unknown[]) {
+          if (!Array.isArray(pair) || typeof pair[0] !== "number" || typeof pair[1] !== "string") {
+            throw new Error(wrong);
+          }
+          const time = Math.round(pair[0] * 1000);
+          if (last === undefined || time > last.time) {
+            last = { time, up: pair[1] === "1" };
+          }
+        }
+      }
+      return last;
+    },
+    async lastRuleEvaluation() {
+      const { data, wrong } = await askPrometheus("/api/v1/rules?type=alert");
+      const groups = (data as { data?: { groups?: unknown } } | null)?.data?.groups;
+      if (!Array.isArray(groups)) {
+        throw new Error(wrong);
+      }
+      // The earliest group: each group was evaluated at or after it.
+      let earliest: number | undefined;
+      for (const group of groups as unknown[]) {
+        const text = (group as { lastEvaluation?: unknown } | null)?.lastEvaluation;
+        const time = typeof text === "string" ? Date.parse(text) : NaN;
+        if (Number.isNaN(time)) {
+          throw new Error(wrong);
+        }
+        earliest = earliest === undefined ? time : Math.min(earliest, time);
+      }
+      return earliest;
     },
     pause: (ms) => new Promise((r) => setTimeout(r, ms)),
   };
