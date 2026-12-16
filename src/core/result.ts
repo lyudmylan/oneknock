@@ -16,12 +16,14 @@ export const KNOCKED_BEFORE_RESULT_RULE = "the event got its knock before the re
 export const INCONCLUSIVE_RULE = "the result is marked as inconclusive";
 /** The rule of a knock for a result that no rule decides, when the configuration holds no model. */
 export const NO_MODEL_RULE = "no model judges the result yet";
+/** The start of the rule of a message that a number of the model and the threshold decided. */
+export const MODEL_RULE_START = "the model confidence";
 /** The rule of a knock at or above the threshold of the model. */
 export const modelKnockRule = (confidence: number, threshold: number): string =>
-  `the model confidence ${confidence} is at or above the threshold ${threshold}`;
+  `${MODEL_RULE_START} ${confidence} is at or above the threshold ${threshold}`;
 /** The rule of a quiet message below the threshold of the model. */
 export const modelQuietRule = (confidence: number, threshold: number): string =>
-  `the model confidence ${confidence} is below the threshold ${threshold}`;
+  `${MODEL_RULE_START} ${confidence} is below the threshold ${threshold}`;
 /** The start of the rule of a knock when the cost limit of the day is reached. */
 export const COST_LIMIT_RULE_START = "the limit of the cost of the day is reached";
 /** The rule of a knock when the sum of the cost of the day is at the limit or above it. */

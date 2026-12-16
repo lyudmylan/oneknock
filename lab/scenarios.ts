@@ -1,6 +1,8 @@
 // The scenario command of the lab: `node lab/scenarios.ts <folder> <result file>`. For each scenario file of the
 // folder it starts the lab service again, sends the requests of the scenario, waits for the action of oneknock,
-// reads the record, and compares the action with the known answer. It writes the two counts as they are.
+// reads the record, and compares the action with the known answer. It writes the two counts as they are, and for
+// each scenario what decided its action: a rule, the model, the time limit, or an event that closed before a
+// judgement. A short fault is turned on by the scenario, stops after its time, and is turned off (#178).
 // The flags: --service-url, --project, --env-file, --compose-file, --record-file, --record-path, --wait-ms,
 // --interval-ms, --agent. Each one can also come from `lab/.env` (LAB_SERVICE_URL, ..., LAB_AGENT). It holds no
 // secret.
@@ -10,9 +12,14 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { CLOSED_BEFORE_RESULT_RULE, MODEL_RULE_START } from "../src/core/result.ts";
+import { TIME_LIMIT_RULE } from "../src/core/time-limit.ts";
+
 export type Answer = "person" | "no-person";
 export type Action = "knock" | "no-knock";
-export type State = "healthy" | "defect" | "downtime";
+export type State = "healthy" | "defect" | "downtime" | "short-fault";
+/** What decided the action of a scenario. */
+export type DecidedBy = "rule" | "model" | "time limit" | "closed before judgement" | "no message";
 
 export interface LabRequest {
   method: string;
@@ -25,11 +32,20 @@ export interface Scenario {
   answer: Answer;
   state: State;
   requests: LabRequest[];
+  /** A short fault: the requests that turn it on, sent one time before `requests`. */
+  start?: LabRequest[];
+  /** A short fault: the time of the scenario, in milliseconds, after which `requests` stop. */
+  stopAfterMs?: number;
+  /** A short fault: the requests that turn it off, sent one time when `requests` stop. */
+  end?: LabRequest[];
+  /** A short fault: the requests repeated from the stop to the end of the wait. */
+  after?: LabRequest[];
 }
 
-/** One line of the record that this command reads. */
+/** One line of the record that this command reads: its level and the rule that decided it. */
 export interface RecordedMessage {
   level: string;
+  rule: string;
 }
 
 /** The access to the lab. The real one uses `docker compose` and HTTP; a test replaces it. */
@@ -42,6 +58,8 @@ export interface Lab {
   startService(): Promise<void>;
   /** Sends one request to the lab service; the status does not matter, a refused connection is not an error. */
   send(request: LabRequest): Promise<void>;
+  /** Sends one request that turns a fault on or off; gives the status of the answer, or undefined for no answer. */
+  control(request: LabRequest): Promise<number | undefined>;
   /** Reads all the messages of the record, in order. */
   readRecord(): Promise<RecordedMessage[]>;
   /** Waits for the given number of milliseconds. */
@@ -60,6 +78,12 @@ export interface ScenarioResult {
   answer: Answer;
   action: Action;
   right: boolean;
+  /** What decided the action: for a knock, its first knock; for no knock, the messages of the scenario. */
+  decidedBy: DecidedBy;
+  /** Whether a message of the scenario came from a number of the model and the threshold. */
+  modelJudged: boolean;
+  /** The rules of the messages of the scenario, in their order, as they are. */
+  rules: string[];
 }
 
 export interface Result {
@@ -72,9 +96,14 @@ export interface Result {
   scenarios: ScenarioResult[];
   falsePositives: number;
   falseNegatives: number;
+  /** The scenarios with the answer `no-person`. */
+  noPersonScenarios: number;
+  /** The scenarios with the answer `no-person` that the model judged; the others did not test the model. */
+  noPersonModelJudged: number;
 }
 
-const STATES: State[] = ["healthy", "defect", "downtime"];
+const STATES: State[] = ["healthy", "defect", "downtime", "short-fault"];
+const FIELDS = ["name", "answer", "state", "requests", "start", "stopAfterMs", "end", "after"];
 
 /** Reads one scenario file; throws an error that names the file when it does not hold the format. */
 export function readScenario(file: string, text: string): Scenario {
@@ -92,7 +121,7 @@ export function readScenario(file: string, text: string): Scenario {
   }
   const o = data as Record<string, unknown>;
   for (const key of Object.keys(o)) {
-    if (!["name", "answer", "state", "requests"].includes(key)) {
+    if (!FIELDS.includes(key)) {
       fail(`unknown field "${key}"`);
     }
   }
@@ -105,20 +134,62 @@ export function readScenario(file: string, text: string): Scenario {
   if (typeof o.state !== "string" || !STATES.includes(o.state as State)) {
     fail(`"state" must be one of ${STATES.join(", ")}`);
   }
-  if (!Array.isArray(o.requests)) {
-    fail('"requests" must be a list');
-  }
-  const requests: LabRequest[] = (o.requests as unknown[]).map((item, index) => {
-    const r = item as Record<string, unknown> | null;
-    if (typeof r !== "object" || r === null || typeof r.method !== "string" || typeof r.path !== "string" || !r.path.startsWith("/")) {
-      return fail(`request ${index + 1} needs a "method" and a "path" that starts with /`);
+  const list = (field: string): LabRequest[] => {
+    if (!Array.isArray(o[field])) {
+      return fail(`"${field}" must be a list`);
     }
-    return r.body === undefined ? { method: r.method, path: r.path } : { method: r.method, path: r.path, body: r.body };
-  });
+    return (o[field] as unknown[]).map((item, index) => {
+      const r = item as Record<string, unknown> | null;
+      if (typeof r !== "object" || r === null || typeof r.method !== "string" || typeof r.path !== "string" || !r.path.startsWith("/")) {
+        // The words of today for "requests"; the other lists name their field.
+        const which = field === "requests" ? "request" : `"${field}" request`;
+        return fail(`${which} ${index + 1} needs a "method" and a "path" that starts with /`);
+      }
+      return r.body === undefined ? { method: r.method, path: r.path } : { method: r.method, path: r.path, body: r.body };
+    });
+  };
+  const requests = list("requests");
   if (o.state !== "downtime" && requests.length === 0) {
     fail('a scenario that is not "downtime" needs at least one request');
   }
-  return { name: o.name as string, answer: o.answer as Answer, state: o.state as State, requests };
+  const scenario: Scenario = { name: o.name as string, answer: o.answer as Answer, state: o.state as State, requests };
+  if (o.stopAfterMs !== undefined) {
+    if (o.state !== "short-fault") {
+      fail('"stopAfterMs" is allowed only in a "short-fault" scenario');
+    }
+    if (typeof o.stopAfterMs !== "number" || !Number.isInteger(o.stopAfterMs) || o.stopAfterMs <= 0) {
+      fail('"stopAfterMs" must be a whole number above 0');
+    }
+  }
+  if (o.start !== undefined && o.state !== "short-fault") {
+    // A start with no stop and no end could leave a fault on.
+    fail('"start" is allowed only in a "short-fault" scenario');
+  }
+  for (const field of ["end", "after"]) {
+    if (o[field] !== undefined && o.stopAfterMs === undefined) {
+      fail(`"${field}" is allowed only with "stopAfterMs"`);
+    }
+  }
+  if (o.state === "short-fault") {
+    if (o.stopAfterMs === undefined) {
+      fail('a "short-fault" scenario needs "stopAfterMs"');
+    }
+    if (o.start === undefined) {
+      fail('a "short-fault" scenario needs "start" with at least one request');
+    }
+    scenario.start = list("start");
+    if (scenario.start.length === 0) {
+      fail('a "short-fault" scenario needs "start" with at least one request');
+    }
+    scenario.stopAfterMs = o.stopAfterMs as number;
+    if (o.end !== undefined) {
+      scenario.end = list("end");
+    }
+    if (o.after !== undefined) {
+      scenario.after = list("after");
+    }
+  }
+  return scenario;
 }
 
 /** Reads each `*.json` file of the folder in the order of the file names. */
@@ -141,29 +212,95 @@ export function readScenarios(folder: string): Scenario[] {
   return scenarios;
 }
 
-/** Runs one scenario: gives its action. Requests go on while the wait runs, so a defect keeps showing. */
-async function runScenario(scenario: Scenario, lab: Lab, options: Options): Promise<Action> {
+/** What one message of the record says about its decision, by the texts of the rules of the core. */
+function decisionOf(rule: string): DecidedBy {
+  if (rule === TIME_LIMIT_RULE) {
+    return "time limit";
+  }
+  if (rule === CLOSED_BEFORE_RESULT_RULE) {
+    return "closed before judgement";
+  }
+  if (rule.startsWith(MODEL_RULE_START)) {
+    return "model";
+  }
+  // A rule of the configuration, and each other rule of the core: a failure of the model, the cost limit, and so on.
+  return "rule";
+}
+
+/** What decided the action of a scenario, from its messages in their order. */
+export function decide(action: Action, messages: RecordedMessage[]): Pick<ScenarioResult, "decidedBy" | "modelJudged" | "rules"> {
+  const rules = messages.map((message) => message.rule);
+  const kinds = rules.map(decisionOf);
+  const modelJudged = kinds.includes("model");
+  let decidedBy: DecidedBy;
+  const knock = messages.find((message) => message.level === "knock");
+  if (action === "knock" && knock !== undefined) {
+    decidedBy = decisionOf(knock.rule);
+  } else if (modelJudged) {
+    decidedBy = "model";
+  } else if (kinds.includes("closed before judgement")) {
+    decidedBy = "closed before judgement";
+  } else if (messages.length > 0) {
+    decidedBy = "rule";
+  } else {
+    decidedBy = "no message";
+  }
+  return { decidedBy, modelJudged, rules };
+}
+
+/** Sends one request that turns a fault on or off; an answer with no status from 200 to 299 stops the run. */
+async function control(scenario: Scenario, request: LabRequest, lab: Lab): Promise<void> {
+  const status = await lab.control(request);
+  if (status === undefined || status < 200 || status > 299) {
+    const got = status === undefined ? "got no answer" : `got the status ${status}`;
+    throw new Error(`scenario "${scenario.name}": the request ${request.method} ${request.path} ${got}`);
+  }
+}
+
+/**
+ * Runs one scenario: gives its action and the messages of the record after its start. Requests go on while the
+ * wait runs, so a defect keeps showing. A short fault sends `start` one time, `requests` until `stopAfterMs`, `end`
+ * one time, and `after` until the wait ends; `end` is sent also after a knock, a short wait or a failure.
+ */
+async function runScenario(scenario: Scenario, lab: Lab, options: Options): Promise<{ action: Action; messages: RecordedMessage[] }> {
   await lab.restartService();
   const before = (await lab.readRecord()).length;
-  const knocked = async (): Promise<boolean> =>
-    (await lab.readRecord()).slice(before).some((message) => message.level === "knock");
+  let messages: RecordedMessage[] = [];
+  const knocked = async (): Promise<boolean> => {
+    messages = (await lab.readRecord()).slice(before);
+    return messages.some((message) => message.level === "knock");
+  };
+  const stopAfter = scenario.state === "short-fault" ? scenario.stopAfterMs : undefined;
+  let ended = stopAfter === undefined;
+  let waited = 0;
   if (scenario.state === "downtime") {
     await lab.stopService();
   }
-  let waited = 0;
   let failed = false;
   try {
+    for (const request of scenario.start ?? []) {
+      await control(scenario, request, lab);
+    }
     for (;;) {
-      for (const request of scenario.requests) {
+      if (!ended && stopAfter !== undefined && waited >= stopAfter) {
+        ended = true;
+        for (const request of scenario.end ?? []) {
+          await control(scenario, request, lab);
+        }
+      }
+      const repeated = stopAfter !== undefined && waited >= stopAfter ? (scenario.after ?? []) : scenario.requests;
+      for (const request of repeated) {
         await lab.send(request);
       }
       if (await knocked()) {
-        return "knock";
+        return { action: "knock", messages };
       }
       if (waited >= options.waitMs) {
-        return "no-knock";
+        return { action: "no-knock", messages };
       }
-      const step = Math.min(options.intervalMs, options.waitMs - waited);
+      // A pause does not pass the stop, so the fault ends at its time.
+      const toStop = !ended && stopAfter !== undefined ? stopAfter - waited : Infinity;
+      const step = Math.min(options.intervalMs, options.waitMs - waited, toStop);
       await lab.pause(step);
       waited += step;
     }
@@ -171,12 +308,25 @@ async function runScenario(scenario: Scenario, lab: Lab, options: Options): Prom
     failed = true;
     throw error;
   } finally {
+    // The guards: a fault is not left on and a stopped container is started again. The first error stays.
+    const guards: (() => Promise<void>)[] = [];
+    if (!ended) {
+      guards.push(async () => {
+        for (const request of scenario.end ?? []) {
+          await control(scenario, request, lab);
+        }
+      });
+    }
     if (scenario.state === "downtime") {
+      guards.push(() => lab.startService());
+    }
+    for (const guard of guards) {
       try {
-        await lab.startService();
+        await guard();
       } catch (second) {
-        // Keep the first error of the scenario; the failed start does not replace it.
+        // Keep the first error of the scenario; a failed guard does not replace it.
         if (!failed) {
+          failed = true;
           throw second;
         }
       }
@@ -188,10 +338,11 @@ async function runScenario(scenario: Scenario, lab: Lab, options: Options): Prom
 export async function runScenarios(scenarios: Scenario[], lab: Lab, options: Options): Promise<Result> {
   const rows: ScenarioResult[] = [];
   for (const scenario of scenarios) {
-    const action = await runScenario(scenario, lab, options);
+    const { action, messages } = await runScenario(scenario, lab, options);
     const right = (scenario.answer === "person") === (action === "knock");
-    rows.push({ name: scenario.name, answer: scenario.answer, action, right });
+    rows.push({ name: scenario.name, answer: scenario.answer, action, right, ...decide(action, messages) });
   }
+  const noPerson = rows.filter((r) => r.answer === "no-person");
   return {
     agent: options.agent ?? "none",
     note:
@@ -201,6 +352,8 @@ export async function runScenarios(scenarios: Scenario[], lab: Lab, options: Opt
     scenarios: rows,
     falsePositives: rows.filter((r) => r.answer === "no-person" && r.action === "knock").length,
     falseNegatives: rows.filter((r) => r.answer === "person" && r.action === "no-knock").length,
+    noPersonScenarios: noPerson.length,
+    noPersonModelJudged: noPerson.filter((r) => r.modelJudged).length,
   };
 }
 
@@ -223,6 +376,7 @@ export async function main(
   print(`scenarios: ${result.scenarios.length}`);
   print(`false positives: ${result.falsePositives}`);
   print(`false negatives: ${result.falseNegatives}`);
+  print(`no-person scenarios that the model judged: ${result.noPersonModelJudged} of ${result.noPersonScenarios}`);
   print(result.note);
   print(`result file: ${resultFile}`);
   return 0;
@@ -307,6 +461,19 @@ export function realLab(settings: RealSettings, root: string): Lab {
         // A stopped service refuses the request; that is the state of the scenario, not an error of the command.
       }
     },
+    async control(request) {
+      try {
+        const answer = await fetch(`${settings.serviceUrl}${request.path}`, {
+          method: request.method,
+          headers: request.body === undefined ? {} : { "content-type": "application/json" },
+          body: request.body === undefined ? undefined : JSON.stringify(request.body),
+          signal: AbortSignal.timeout(settings.requestTimeoutMs),
+        });
+        return answer.status;
+      } catch {
+        return undefined;
+      }
+    },
     async readRecord() {
       const text = settings.recordFile
         ? existsSync(settings.recordFile)
@@ -318,11 +485,17 @@ export function realLab(settings: RealSettings, root: string): Lab {
         if (line === "") {
           return;
         }
+        let data: unknown;
         try {
-          messages.push(JSON.parse(line) as RecordedMessage);
+          data = JSON.parse(line);
         } catch {
           throw new Error(`the record: line ${index + 1} is not valid JSON`);
         }
+        const o = data as Partial<RecordedMessage> | null;
+        if (typeof o !== "object" || o === null || typeof o.level !== "string" || typeof o.rule !== "string") {
+          throw new Error(`the record: line ${index + 1} holds no "level" or no "rule"`);
+        }
+        messages.push({ level: o.level, rule: o.rule });
       });
       return messages;
     },
