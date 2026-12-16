@@ -1369,6 +1369,11 @@ test("each short fault of the repository sends its requests in two bursts more t
     expect(bursts.length, name).toBe(2);
     expect(bursts[0], name).toBeGreaterThan(0);
     expect(bursts[1], name).toBe(bursts[0]);
+    if (name === "short-chaos-failures.json") {
+      // The share of the plan: the answers 503 of the second burst against at most 55 answers of `after`, one each
+      // second, at the end of the window, stay above 5 percent.
+      expect((bursts[1] ?? 0) / ((bursts[1] ?? 0) + 55), name).toBeGreaterThan(0.05);
+    }
     // No pause before the first burst, more than one scrape plus the margin between the bursts, and at most the step
     // of 1 ms of the plan before `end`.
     expect(pauses, name).toHaveLength(3);

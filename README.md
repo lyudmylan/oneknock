@@ -442,12 +442,13 @@ and `rate()` needs two samples of a series in the window: the first sample of a 
 scrape after its first request, is not counted. So the first burst gives the series of the bad answers its first
 sample, and the pause of 6500 ms (one scrape interval of 5000 ms and a margin of 1500 ms for the jitter of the
 scrapes) holds at least one scrape whose samples stay equal, so the rate is 0 and no rule fires. The second burst
-shows only at a scrape after `end`, so the evaluation that fires the alert, and its `startTime`, come after `end`;
+usually shows only at a scrape after `end`, so the evaluation that fires the alert, and its `startTime`, come after `end`;
 Alertmanager then waits 1 second (`group_wait`) before it sends the alert to oneknock and the agent. A slow answer
 counts only when it has ended, so the burst of `short-chaos-latency` is one request: a second slow answer would end 3
 seconds after the first, and a scrape between them would see the fault while it is on. When the lab service already
 had the series of the bad answers at its restart, the first burst would fire the alert during the pause; the fields
-of the result below show it.
+of the result below show it. A scrape can also fall inside the second burst itself, a span of well under
+one second before `end`, and read a part of it while the fault is on; the fields of the result show that case too.
 
 The alert of a short fault stays about one minute after the samples from before the second burst (the rules have no
 clause `for` and a window of one minute): at least 55 seconds after `end`. One run of the agent takes about 14 to 24
