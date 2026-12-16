@@ -394,9 +394,15 @@ of the scenarios is an input, so scenarios can live outside the repository. The 
 first scenarios: one for each seeded defect (D1 and D2), one for full downtime and one for the healthy state, and
 two short faults where an alert fires and no person is needed (#178). The
 settings come from flags (`--service-url`, `--project`, `--env-file`, `--compose-file`, `--record-file`,
-`--record-path`, `--wait-ms`, `--interval-ms`, `--agent`) or from `lab/.env` (`LAB_SERVICE_URL`, `LAB_PROJECT`,
-`LAB_COMPOSE_FILE`, `LAB_RECORD_FILE`, `LAB_WAIT_MS`, `LAB_INTERVAL_MS`, `LAB_AGENT`). With no `--record-file`, the command reads
-the record from the oneknock container.
+`--record-path`, `--wait-ms`, `--interval-ms`, `--agent`, `--runs`, `--prometheus-url`, `--quiet-limit-ms`) or from
+`lab/.env` (`LAB_SERVICE_URL`, `LAB_PROJECT`, `LAB_COMPOSE_FILE`, `LAB_RECORD_FILE`, `LAB_WAIT_MS`, `LAB_INTERVAL_MS`,
+`LAB_AGENT`, `LAB_RUNS`, `LAB_PROMETHEUS_URL`, `LAB_QUIET_LIMIT_MS`); a flag wins over `lab/.env`. With no
+`--record-file`, the command reads the record from the oneknock container.
+
+The number of runs of each scenario is `--runs` or `LAB_RUNS` (#181): a whole number of 1 or more, by default 1, so
+with no setting each scenario runs one time, as before. Another value stops the command with exit code 1, an error
+that names the setting, and no result file. The answers of a model can change from one run to the next, so several
+runs of one scenario show how much the action and the number of the model change.
 
 A scenario is one JSON file with four fields: `name`, `answer` (`person` or `no-person`), `state` (`healthy`,
 `defect`, `downtime` or `short-fault`) and `requests` (a list of `method`, `path` and an optional `body`). A file that does not
@@ -429,17 +435,29 @@ window of one minute), and one run of the agent takes about 14 to 23 seconds, so
 still fires. `short-chaos-latency` has no `after`, because fast answers after the stop would bring the mean answer
 time below one second at once and close the event before the result.
 
-For each scenario, in the order of the file names, the command starts the lab service again from outside the
-container, sends the requests itself for as long as it waits (the lab service sends none), stops and starts the
-container for `downtime`, waits at most `--wait-ms` for the action of oneknock, and reads the record. The action is
-`knock` when the record holds a message with the level `knock` for the scenario, and `no-knock` otherwise.
+For each scenario, in the order of the file names, the command runs it the set number of times, one run after the
+other, before the next scenario. Each run starts the lab service again from outside the container, waits for a
+quiet lab, sends the requests itself for as long as it waits (the lab service sends none), stops and starts the
+container for `downtime`, waits at most `--wait-ms` for the action of oneknock, and reads the record. The action of
+a run is `knock` when the record holds a message with the level `knock` for the run, and `no-knock` otherwise.
 
-Known limit: the command restarts only the lab service. It does not reset Prometheus, Alertmanager or the state of
-oneknock, so an alert of one scenario can be still firing when the next one starts, and a late knock can land in
-the window of the next scenario. A longer `--wait-ms` does not help: after a knock the command goes to the next
-scenario at once. To keep the scenarios apart, put one scenario in a folder and run the command for each folder,
-and between two runs wait until no alert is firing, or restart Prometheus, Alertmanager and oneknock. Else read the
-counts with this limit in mind.
+The runs are kept apart. The command restarts only the lab service, not Prometheus, Alertmanager or oneknock, so an
+alert of one run could be still firing when the next run starts. Two things keep it out of the next run:
+
+- The wait for a quiet lab. Before the requests of each run, also the first, the command asks the API of alerts of
+  Prometheus (`/api/v1/alerts`, at `--prometheus-url` or `LAB_PROMETHEUS_URL`, by default `http://127.0.0.1:` and
+  `LAB_PROMETHEUS_PORT`, 9090) and waits until no alert fires or is pending. Its limit is `--quiet-limit-ms` or
+  `LAB_QUIET_LIMIT_MS`, by default 180000 ms (3 minutes): the alert rules have a window of one minute, so an alert
+  ends about one minute after the last bad answer, and three windows leave room for a slow evaluation. A wait that
+  passes its limit stops the command with exit code 1, an error that names the scenario and the alerts that are
+  still firing, and no result file: a run that starts with an alert still firing would get no event of its own.
+- Only the messages of the run count. A message counts for a run when its `startTime`, the start of its alert from
+  Alertmanager, is at or after the start of the run, less a margin of 1 second (the host and the containers share
+  one clock). A late knock at the time limit, or a quiet message when the event of a run before closes, has the
+  start of the old alert, so it does not give the run its action. A line of the record with no `startTime` is an
+  error of the record.
+
+So one scenario for each folder is no longer needed to keep the scenarios apart.
 
 The result file is JSON. It holds each scenario with its known answer, its `action` and whether it is `right`, the
 count `falsePositives` (a knock for a scenario that needs no person) and the count `falseNegatives` (a scenario that
@@ -464,6 +482,30 @@ running, run `node lab/scenarios.ts lab/scenarios <result file> --agent claude-c
 `agent` is `claude-code`, with a note that an agent investigated each alert. Set `--wait-ms` above the time limit of
 one run of the agent, so the judgement of its result comes within the wait. The published result of the first
 version comes later, from runs with the agent and a model.
+
+The runs of a scenario (#181). Each row of the result also holds `runCount`, the number of its runs, `rightRuns`, how
+many of them were right, and `runs`, one entry for each run in order, with its `action`, `right`, `decidedBy`,
+`modelJudged`, `rules` and `modelNumbers`: the numbers of the model of the messages of the run, in their order,
+read back from the rule of each model message, and an empty list when the model gave none. `modelLowest` and
+`modelHighest` are the lowest and the highest number of the model over all the runs, or `null` when the model gave
+no number. With one run, the fields of the row before #181 keep their values. With more than one run: `right` is
+true when each run was right; `modelJudged` is true when the model judged in each run; `action` and `decidedBy` are
+the value of each run when all the runs have the same one, and `mixed` otherwise; `rules` holds the rules of all the
+runs in their order. `falsePositives` and `falseNegatives` count each run. `noPersonScenarios` and
+`noPersonModelJudged` count scenarios. `allRightScenarios` counts the scenarios that were right in each of their
+runs, and `runsPerScenario` is the setting of the run; the command prints the line
+`scenarios right in each of their runs: <n> of <m>`.
+
+A real lab run with 3 runs of each scenario:
+
+```sh
+node lab/scenarios.ts lab/scenarios <result file> --agent claude-code --wait-ms 780000 --runs 3
+```
+
+The wait of 780000 ms (13 minutes) is above the time limit of 600 seconds of `lab/configuration.json`, so a knock at
+the time limit is still seen. A run with no knock waits the full wait, so the three `no-person` scenarios take about
+13 minutes for each run; with the six scenarios of `lab/scenarios/`, 18 runs and a wait for a quiet lab before each,
+such a run takes about two and a half to three hours.
 
 ## How oneknock is built
 

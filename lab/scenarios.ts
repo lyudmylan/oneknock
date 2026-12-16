@@ -3,16 +3,19 @@
 // reads the record, and compares the action with the known answer. It writes the two counts as they are, and for
 // each scenario what decided its action: a rule, the model, the time limit, or an event that closed before a
 // judgement. A short fault is turned on by the scenario, stops after its time, and is turned off (#178).
+// Each scenario runs a set number of times (--runs, 1 by default); before each run the command waits until
+// Prometheus reports no alert that fires or is pending, and a run counts only the messages whose `startTime` is at
+// or after its start, so no alert of one run reaches the next (#181).
 // The flags: --service-url, --project, --env-file, --compose-file, --record-file, --record-path, --wait-ms,
-// --interval-ms, --agent. Each one can also come from `lab/.env` (LAB_SERVICE_URL, ..., LAB_AGENT). It holds no
-// secret.
+// --interval-ms, --agent, --runs, --prometheus-url, --quiet-limit-ms. Each one can also come from `lab/.env`
+// (LAB_SERVICE_URL, ..., LAB_AGENT, LAB_RUNS, LAB_PROMETHEUS_URL, LAB_QUIET_LIMIT_MS). It holds no secret.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { CLOSED_BEFORE_RESULT_RULE, MODEL_RULE_START } from "../src/core/result.ts";
+import { CLOSED_BEFORE_RESULT_RULE, MODEL_RULE_START, modelNumberOf } from "../src/core/result.ts";
 import { TIME_LIMIT_RULE } from "../src/core/time-limit.ts";
 
 export type Answer = "person" | "no-person";
@@ -20,6 +23,8 @@ export type Action = "knock" | "no-knock";
 export type State = "healthy" | "defect" | "downtime" | "short-fault";
 /** What decided the action of a scenario. */
 export type DecidedBy = "rule" | "model" | "time limit" | "closed before judgement" | "no message";
+/** The value of `action` or `decidedBy` of a scenario whose runs do not all have the same one. */
+export type Mixed = "mixed";
 
 export interface LabRequest {
   method: string;
@@ -42,10 +47,12 @@ export interface Scenario {
   after?: LabRequest[];
 }
 
-/** One line of the record that this command reads: its level and the rule that decided it. */
+/** One line of the record that this command reads: its level, the rule that decided it, and the start of its alert. */
 export interface RecordedMessage {
   level: string;
   rule: string;
+  /** The start of the alert of the message, from Alertmanager. */
+  startTime: string;
 }
 
 /** The access to the lab. The real one uses `docker compose` and HTTP; a test replaces it. */
@@ -62,6 +69,8 @@ export interface Lab {
   control(request: LabRequest): Promise<number | undefined>;
   /** Reads all the messages of the record, in order. */
   readRecord(): Promise<RecordedMessage[]>;
+  /** The names of the alerts that fire or are pending in Prometheus. */
+  activeAlerts(): Promise<string[]>;
   /** Waits for the given number of milliseconds. */
   pause(ms: number): Promise<void>;
 }
@@ -71,19 +80,56 @@ export interface Options {
   intervalMs: number;
   /** The agent that investigated each alert of the run, for example `claude-code`; with none, `agent` is "none". */
   agent?: string;
+  /** The number of runs of each scenario, 1 or more; with none, 1. */
+  runs?: number;
+  /** The limit of the wait for a quiet lab before each run, in milliseconds; with none, `QUIET_LIMIT_MS`. */
+  quietLimitMs?: number;
+}
+
+/** The default limit of the wait for a quiet lab: three windows of one minute of the alert rules. */
+export const QUIET_LIMIT_MS = 180000;
+/**
+ * The margin of the start of a run: a message counts when the start of its alert is at most this much before the
+ * start of the run. A scrape is stamped with the time it starts, so an answer just after the start can sit in a
+ * sample stamped a moment before it; an alert of a run before started at least one evaluation (5 seconds) before
+ * the quiet lab was seen, so this margin does not let it in.
+ */
+export const RUN_START_MARGIN_MS = 1000;
+
+/** One run of a scenario. */
+export interface RunResult {
+  action: Action;
+  right: boolean;
+  /** What decided the action: for a knock, its first knock; for no knock, the messages of the run. */
+  decidedBy: DecidedBy;
+  /** Whether a message of the run came from a number of the model and the threshold. */
+  modelJudged: boolean;
+  /** The rules of the messages of the run, in their order, as they are. */
+  rules: string[];
+  /** The numbers of the model of the messages of the run, in their order. */
+  modelNumbers: number[];
 }
 
 export interface ScenarioResult {
   name: string;
   answer: Answer;
-  action: Action;
+  /** The action of each run when all the runs have the same one, else `mixed`. */
+  action: Action | Mixed;
+  /** Whether each run was right. */
   right: boolean;
-  /** What decided the action: for a knock, its first knock; for no knock, the messages of the scenario. */
-  decidedBy: DecidedBy;
-  /** Whether a message of the scenario came from a number of the model and the threshold. */
+  /** What decided the action of each run when all the runs have the same one, else `mixed`. */
+  decidedBy: DecidedBy | Mixed;
+  /** Whether the model judged in each run. */
   modelJudged: boolean;
-  /** The rules of the messages of the scenario, in their order, as they are. */
+  /** The rules of the messages of all the runs, in their order, as they are. */
   rules: string[];
+  runCount: number;
+  rightRuns: number;
+  runs: RunResult[];
+  /** The lowest number of the model over the runs, or null when the model gave none. */
+  modelLowest: number | null;
+  /** The highest number of the model over the runs, or null when the model gave none. */
+  modelHighest: number | null;
 }
 
 export interface Result {
@@ -100,6 +146,10 @@ export interface Result {
   noPersonScenarios: number;
   /** The scenarios with the answer `no-person` that the model judged; the others did not test the model. */
   noPersonModelJudged: number;
+  /** The scenarios that were right in each of their runs. */
+  allRightScenarios: number;
+  /** The number of runs of each scenario. */
+  runsPerScenario: number;
 }
 
 const STATES: State[] = ["healthy", "defect", "downtime", "short-fault"];
@@ -228,7 +278,10 @@ function decisionOf(rule: string): DecidedBy {
 }
 
 /** What decided the action of a scenario, from its messages in their order. */
-export function decide(action: Action, messages: RecordedMessage[]): Pick<ScenarioResult, "decidedBy" | "modelJudged" | "rules"> {
+export function decide(
+  action: Action,
+  messages: Pick<RecordedMessage, "level" | "rule">[],
+): Pick<RunResult, "decidedBy" | "modelJudged" | "rules"> {
   const rules = messages.map((message) => message.rule);
   const kinds = rules.map(decisionOf);
   const modelJudged = kinds.includes("model");
@@ -258,16 +311,53 @@ async function control(scenario: Scenario, request: LabRequest, lab: Lab): Promi
 }
 
 /**
- * Runs one scenario: gives its action and the messages of the record after its start. Requests go on while the
- * wait runs, so a defect keeps showing. A short fault sends `start` one time, `requests` until `stopAfterMs`, `end`
- * one time, and `after` until the wait ends; `end` is sent also after a knock, a short wait or a failure.
+ * Waits until the lab reports no alert that fires or is pending; the time is the sum of the pauses. An alert that
+ * still fires at the limit stops the run: the run would get no event of its own.
  */
-async function runScenario(scenario: Scenario, lab: Lab, options: Options): Promise<{ action: Action; messages: RecordedMessage[] }> {
+async function waitForQuietLab(scenario: Scenario, run: number, lab: Lab, options: Options): Promise<void> {
+  const limit = options.quietLimitMs ?? QUIET_LIMIT_MS;
+  let waited = 0;
+  for (;;) {
+    const alerts = await lab.activeAlerts();
+    if (alerts.length === 0) {
+      return;
+    }
+    if (waited >= limit) {
+      throw new Error(
+        `scenario "${scenario.name}", run ${run}: the wait for a quiet lab passed its limit of ${limit} ms; still firing or pending: ${alerts.join(", ")}`,
+      );
+    }
+    const step = Math.min(options.intervalMs, limit - waited);
+    await lab.pause(step);
+    waited += step;
+  }
+}
+
+/** Whether a message is of the run that started at `start`: its alert started at or after it, less the margin. */
+function ofRun(message: RecordedMessage, start: number): boolean {
+  const time = Date.parse(message.startTime);
+  return !Number.isNaN(time) && time >= start - RUN_START_MARGIN_MS;
+}
+
+/**
+ * Runs one scenario one time: gives its action and the messages of the record after its start whose alert started
+ * in the run. Before the requests it waits for a quiet lab. Requests go on while the wait runs, so a defect keeps
+ * showing. A short fault sends `start` one time, `requests` until `stopAfterMs`, `end` one time, and `after` until
+ * the wait ends; `end` is sent also after a knock, a short wait or a failure.
+ */
+async function runScenario(
+  scenario: Scenario,
+  run: number,
+  lab: Lab,
+  options: Options,
+): Promise<{ action: Action; messages: RecordedMessage[] }> {
   await lab.restartService();
+  await waitForQuietLab(scenario, run, lab, options);
+  const start = Date.now();
   const before = (await lab.readRecord()).length;
   let messages: RecordedMessage[] = [];
   const knocked = async (): Promise<boolean> => {
-    messages = (await lab.readRecord()).slice(before);
+    messages = (await lab.readRecord()).slice(before).filter((message) => ofRun(message, start));
     return messages.some((message) => message.level === "knock");
   };
   const stopAfter = scenario.state === "short-fault" ? scenario.stopAfterMs : undefined;
@@ -334,15 +424,50 @@ async function runScenario(scenario: Scenario, lab: Lab, options: Options): Prom
   }
 }
 
-/** Runs the scenarios and gives the result. It changes no number: the counts come from the rows. */
+/** The value of each run when all the runs have the same one, else `mixed`. */
+function same<T extends string>(values: T[]): T | Mixed {
+  const first = values[0];
+  return first !== undefined && values.every((value) => value === first) ? first : "mixed";
+}
+
+/** The row of a scenario from its runs. With one run, each field of today has the value of that run. */
+export function rowOf(scenario: Pick<Scenario, "name" | "answer">, runs: RunResult[]): ScenarioResult {
+  const numbers = runs.flatMap((run) => run.modelNumbers);
+  return {
+    name: scenario.name,
+    answer: scenario.answer,
+    action: same(runs.map((run) => run.action)),
+    right: runs.every((run) => run.right),
+    decidedBy: same(runs.map((run) => run.decidedBy)),
+    modelJudged: runs.every((run) => run.modelJudged),
+    rules: runs.flatMap((run) => run.rules),
+    runCount: runs.length,
+    rightRuns: runs.filter((run) => run.right).length,
+    runs,
+    modelLowest: numbers.length === 0 ? null : Math.min(...numbers),
+    modelHighest: numbers.length === 0 ? null : Math.max(...numbers),
+  };
+}
+
+/** Runs each scenario the set number of times and gives the result. It changes no number: the counts come from the runs. */
 export async function runScenarios(scenarios: Scenario[], lab: Lab, options: Options): Promise<Result> {
+  const count = options.runs ?? 1;
   const rows: ScenarioResult[] = [];
   for (const scenario of scenarios) {
-    const { action, messages } = await runScenario(scenario, lab, options);
-    const right = (scenario.answer === "person") === (action === "knock");
-    rows.push({ name: scenario.name, answer: scenario.answer, action, right, ...decide(action, messages) });
+    const runs: RunResult[] = [];
+    for (let run = 1; run <= count; run++) {
+      const { action, messages } = await runScenario(scenario, run, lab, options);
+      const right = (scenario.answer === "person") === (action === "knock");
+      const decided = decide(action, messages);
+      const modelNumbers = decided.rules.map(modelNumberOf).filter((n): n is number => n !== undefined);
+      runs.push({ action, right, ...decided, modelNumbers });
+    }
+    rows.push(rowOf(scenario, runs));
   }
   const noPerson = rows.filter((r) => r.answer === "no-person");
+  // The counts of the errors count each run.
+  const runsWith = (answer: Answer, action: Action): number =>
+    rows.filter((r) => r.answer === answer).reduce((sum, r) => sum + r.runs.filter((run) => run.action === action).length, 0);
   return {
     agent: options.agent ?? "none",
     note:
@@ -350,10 +475,12 @@ export async function runScenarios(scenarios: Scenario[], lab: Lab, options: Opt
         ? "This run had no agent that investigates, so each event ended at the time limit."
         : `An agent (${options.agent}) investigated each alert of this run, so each event ended with the judgement of its result, or at the time limit when no result came.`,
     scenarios: rows,
-    falsePositives: rows.filter((r) => r.answer === "no-person" && r.action === "knock").length,
-    falseNegatives: rows.filter((r) => r.answer === "person" && r.action === "no-knock").length,
+    falsePositives: runsWith("no-person", "knock"),
+    falseNegatives: runsWith("person", "no-knock"),
     noPersonScenarios: noPerson.length,
     noPersonModelJudged: noPerson.filter((r) => r.modelJudged).length,
+    allRightScenarios: rows.filter((r) => r.rightRuns === r.runCount).length,
+    runsPerScenario: count,
   };
 }
 
@@ -377,6 +504,7 @@ export async function main(
   print(`false positives: ${result.falsePositives}`);
   print(`false negatives: ${result.falseNegatives}`);
   print(`no-person scenarios that the model judged: ${result.noPersonModelJudged} of ${result.noPersonScenarios}`);
+  print(`scenarios right in each of their runs: ${result.allRightScenarios} of ${result.scenarios.length}`);
   print(result.note);
   print(`result file: ${resultFile}`);
   return 0;
@@ -405,7 +533,37 @@ export interface RealSettings {
   /** A record file on this computer; with none, the record is read from the oneknock container. */
   recordFile: string | undefined;
   recordPath: string;
+  /** The address of Prometheus, for its API of alerts. */
+  prometheusUrl: string;
   requestTimeoutMs: number;
+}
+
+/**
+ * Reads the text of the record: one JSON object for each line. A line with no `level`, no `rule`, or no `startTime`
+ * that is a time is an error of the record that names the line.
+ */
+export function readRecordText(text: string): RecordedMessage[] {
+  const messages: RecordedMessage[] = [];
+  text.split("\n").forEach((line, index) => {
+    if (line === "") {
+      return;
+    }
+    let data: unknown;
+    try {
+      data = JSON.parse(line);
+    } catch {
+      throw new Error(`the record: line ${index + 1} is not valid JSON`);
+    }
+    const o = data as Partial<RecordedMessage> | null;
+    if (typeof o !== "object" || o === null || typeof o.level !== "string" || typeof o.rule !== "string") {
+      throw new Error(`the record: line ${index + 1} holds no "level" or no "rule"`);
+    }
+    if (typeof o.startTime !== "string" || Number.isNaN(Date.parse(o.startTime))) {
+      throw new Error(`the record: line ${index + 1} holds no "startTime" that is a time`);
+    }
+    messages.push({ level: o.level, rule: o.rule, startTime: o.startTime });
+  });
+  return messages;
 }
 
 /** The real lab: `docker compose` for the container, HTTP for the requests. */
@@ -480,27 +638,37 @@ export function realLab(settings: RealSettings, root: string): Lab {
           ? readFileSync(settings.recordFile, "utf8")
           : ""
         : compose(["exec", "-T", "oneknock", "sh", "-c", `cat ${settings.recordPath} 2>/dev/null || true`]);
-      const messages: RecordedMessage[] = [];
-      text.split("\n").forEach((line, index) => {
-        if (line === "") {
-          return;
-        }
-        let data: unknown;
-        try {
-          data = JSON.parse(line);
-        } catch {
-          throw new Error(`the record: line ${index + 1} is not valid JSON`);
-        }
-        const o = data as Partial<RecordedMessage> | null;
-        if (typeof o !== "object" || o === null || typeof o.level !== "string" || typeof o.rule !== "string") {
-          throw new Error(`the record: line ${index + 1} holds no "level" or no "rule"`);
-        }
-        messages.push({ level: o.level, rule: o.rule });
-      });
-      return messages;
+      return readRecordText(text);
+    },
+    async activeAlerts() {
+      const address = `${settings.prometheusUrl}/api/v1/alerts`;
+      const wrong = `Prometheus gave no answer in its format at ${address}`;
+      let data: unknown;
+      try {
+        const answer = await fetch(address, { signal: AbortSignal.timeout(settings.requestTimeoutMs) });
+        data = await answer.json();
+      } catch {
+        throw new Error(wrong);
+      }
+      const alerts = (data as { data?: { alerts?: unknown } } | null)?.data?.alerts;
+      if (!Array.isArray(alerts)) {
+        throw new Error(wrong);
+      }
+      return alerts
+        .map((alert) => alert as { state?: unknown; labels?: { alertname?: unknown } } | null)
+        .filter((alert) => alert?.state === "firing" || alert?.state === "pending")
+        .map((alert) => (typeof alert?.labels?.alertname === "string" ? alert.labels.alertname : JSON.stringify(alert?.labels ?? {})));
     },
     pause: (ms) => new Promise((r) => setTimeout(r, ms)),
   };
+}
+
+/** The number of runs of each scenario: a whole number of 1 or more. */
+function runsNumber(value: string): number {
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    throw new Error(`runs (--runs or LAB_RUNS) must be a whole number of 1 or more, not "${value}"`);
+  }
+  return Number(value);
 }
 
 function number(value: string, flag: string): number {
@@ -528,6 +696,9 @@ export function resolveSettings(
       "wait-ms": { type: "string" },
       "interval-ms": { type: "string" },
       agent: { type: "string" },
+      runs: { type: "string" },
+      "prometheus-url": { type: "string" },
+      "quiet-limit-ms": { type: "string" },
     },
   });
   const [folder, resultFile] = positionals;
@@ -544,6 +715,7 @@ export function resolveSettings(
     composeFile: pick(values["compose-file"], "LAB_COMPOSE_FILE", join(root, "lab", "compose.yaml")),
     recordFile: values["record-file"] ?? env.LAB_RECORD_FILE,
     recordPath: pick(values["record-path"], "ONEKNOCK_RECORD_FILE", "/data/messages.jsonl"),
+    prometheusUrl: pick(values["prometheus-url"], "LAB_PROMETHEUS_URL", `http://127.0.0.1:${env.LAB_PROMETHEUS_PORT ?? "9090"}`),
     requestTimeoutMs: 5000,
   };
   const options: Options = {
@@ -556,6 +728,16 @@ export function resolveSettings(
       throw new Error('agent must be a name of lowercase letters, digits and -, such as claude-code, and not "none"');
     }
     options.agent = agent;
+  }
+  // Left out when not set, so the options of a run of today stay as they are; the command takes 1 and
+  // QUIET_LIMIT_MS then.
+  const runs = values.runs ?? env.LAB_RUNS;
+  if (runs !== undefined) {
+    options.runs = runsNumber(runs);
+  }
+  const quietLimit = values["quiet-limit-ms"] ?? env.LAB_QUIET_LIMIT_MS;
+  if (quietLimit !== undefined) {
+    options.quietLimitMs = number(quietLimit, "quiet-limit-ms");
   }
   return { folder, resultFile, settings, options };
 }

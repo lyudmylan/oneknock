@@ -1,4 +1,5 @@
 // The scenario command of the lab, against a lab that the test replaces: no Docker and no model.
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { expect, test } from "vitest";
 
 import {
   main,
+  readRecordText,
   readScenario,
   readScenarios,
   resolveSettings,
@@ -14,7 +16,14 @@ import {
   type LabRequest,
   type RecordedMessage,
 } from "../../lab/scenarios.ts";
-import { CLOSED_BEFORE_RESULT_RULE, MODEL_RULE_START, modelFailureRule,modelKnockRule, modelQuietRule } from "../../src/core/result.ts";
+import {
+  CLOSED_BEFORE_RESULT_RULE,
+  MODEL_RULE_START,
+  modelFailureRule,
+  modelKnockRule,
+  modelNumberOf,
+  modelQuietRule,
+} from "../../src/core/result.ts";
 import { TIME_LIMIT_RULE } from "../../src/core/time-limit.ts";
 
 const root = join(import.meta.dirname, "..", "..");
@@ -22,13 +31,18 @@ const root = join(import.meta.dirname, "..", "..");
 /** The rule of a message of the fake lab when a test names only its level. */
 const RULE = "an urgent event gets a knock";
 
+/** A message that the fake lab writes; with no `startTime`, the line gets the time of its write. */
+type Written = Omit<RecordedMessage, "startTime"> & { startTime?: string };
+
 /** What the fake lab writes to the record for a path: a level, one message, or several messages in their order. */
-type Response = RecordedMessage["level"] | RecordedMessage | RecordedMessage[] | undefined;
+type Response = RecordedMessage["level"] | Written | Written[] | undefined;
 
 /**
  * A lab that logs each call; `respond` gives the messages of the record for the last path that was sent to (or
- * "downtime"), one time for each path. The record lines keep their `rule`. `controlStatus` gives the status of a
- * request that turns a fault on or off, or undefined for no answer.
+ * "downtime"), one time for each path. The record lines keep their `rule`, and each gets a `startTime`. With
+ * `answerEachRun`, a path answers again after each new start of the lab service. `controlStatus` gives the status of
+ * a request that turns a fault on or off, or undefined for no answer. `alerts` gives the alerts that fire for each
+ * call of `activeAlerts`, in order, and then none; while it is set, each call is in the log.
  */
 class FakeLab implements Lab {
   log: string[] = [];
@@ -37,6 +51,18 @@ class FakeLab implements Lab {
   private readonly respond: (current: string) => Response;
   private readonly failing: boolean;
   controlStatus: (request: LabRequest) => number | undefined = () => 200;
+  alerts: string[][] | undefined;
+  answerEachRun = false;
+  /** The number of new starts of the lab service so far: the number of the run of the run that goes on. */
+  restarts = 0;
+  async activeAlerts() {
+    if (this.alerts === undefined) {
+      return [];
+    }
+    const names = this.alerts.shift() ?? [];
+    this.log.push(`alerts ${names.join(",")}`);
+    return names;
+  }
   constructor(respond: (current: string) => Response, failing = false) {
     this.respond = respond;
     this.failing = failing;
@@ -47,6 +73,7 @@ class FakeLab implements Lab {
     }
     this.log.push("restart");
     this.current = "";
+    this.restarts += 1;
   }
   async stopService() {
     this.log.push("stop");
@@ -65,10 +92,12 @@ class FakeLab implements Lab {
   }
   async readRecord() {
     const answer = this.respond(this.current);
-    if (answer !== undefined && this.current !== "" && !this.log.includes(`answered ${this.current}`)) {
-      this.log.push(`answered ${this.current}`);
-      const messages = typeof answer === "string" ? [{ level: answer, rule: RULE }] : Array.isArray(answer) ? answer : [answer];
-      this.record.push(...messages);
+    const mark = this.answerEachRun ? `answered ${this.current} in ${this.restarts}` : `answered ${this.current}`;
+    if (answer !== undefined && this.current !== "" && !this.log.includes(mark)) {
+      this.log.push(mark);
+      const messages: Written[] = typeof answer === "string" ? [{ level: answer, rule: RULE }] : Array.isArray(answer) ? answer : [answer];
+      const now = new Date().toISOString();
+      this.record.push(...messages.map((m) => ({ ...m, startTime: m.startTime ?? now })));
     }
     return [...this.record];
   }
@@ -90,6 +119,19 @@ const scenario = (name: string, answer: string, state: string, path = "/x") =>
 
 const options = { waitMs: 30, intervalMs: 10 };
 
+/** The row of a scenario of one run: the fields of today, and its one run with no number of the model. */
+const oneRun = (row: { name: string; answer: string; action: string; right: boolean; decidedBy: string; modelJudged: boolean; rules: string[] }) => {
+  const { action, right, decidedBy, modelJudged, rules } = row;
+  return {
+    ...row,
+    runCount: 1,
+    rightRuns: right ? 1 : 0,
+    runs: [{ action, right, decidedBy, modelJudged, rules, modelNumbers: [] }],
+    modelLowest: null,
+    modelHighest: null,
+  };
+};
+
 function run(folder: string, lab: Lab) {
   const out = mkdtempSync(join(tmpdir(), "oneknock-result-"));
   const file = join(out, "result.json");
@@ -107,8 +149,8 @@ test("a run writes each scenario with its known answer and its action and the tw
   expect(code).toBe(0);
   const result = JSON.parse(readFileSync(file, "utf8"));
   expect(result.scenarios).toEqual([
-    { name: "a", answer: "person", action: "knock", right: true, decidedBy: "rule", modelJudged: false, rules: [RULE] },
-    { name: "b", answer: "no-person", action: "no-knock", right: true, decidedBy: "no message", modelJudged: false, rules: [] },
+    oneRun({ name: "a", answer: "person", action: "knock", right: true, decidedBy: "rule", modelJudged: false, rules: [RULE] }),
+    oneRun({ name: "b", answer: "no-person", action: "no-knock", right: true, decidedBy: "no message", modelJudged: false, rules: [] }),
   ]);
   expect(result.falsePositives).toBe(0);
   expect(result.falseNegatives).toBe(0);
@@ -185,7 +227,7 @@ test("the result file names the agent of the run when the run has one", async ()
   expect(result.note).toContain("An agent (claude-code) investigated each alert");
   expect(result.note).not.toContain("no agent");
   expect(result.scenarios).toEqual([
-    { name: "a", answer: "person", action: "knock", right: true, decidedBy: "rule", modelJudged: false, rules: [RULE] },
+    oneRun({ name: "a", answer: "person", action: "knock", right: true, decidedBy: "rule", modelJudged: false, rules: [RULE] }),
   ]);
 
   // The option comes from a flag or from LAB_AGENT; with neither, the run has no agent.
@@ -242,7 +284,7 @@ test("the requests of a scenario are sent again while it waits for the action", 
   class LateLab extends FakeLab {
     override async readRecord() {
       if (this.log.filter((l) => l.startsWith("pause")).length >= 2 && this.record.length === 0) {
-        this.record.push({ level: "knock", rule: RULE });
+        this.record.push({ level: "knock", rule: RULE, startTime: new Date().toISOString() });
       }
       return [...this.record];
     }
@@ -509,8 +551,8 @@ test("the four first scenarios keep their format and their result", async () => 
 
 // intents/work-item-178.md, check 5
 test("the result of each scenario names the rule, the model, the time limit or the close that decided it", async () => {
-  const quiet = (rule: string): RecordedMessage => ({ level: "quiet message", rule });
-  const knock = (rule: string): RecordedMessage => ({ level: "knock", rule });
+  const quiet = (rule: string): Written => ({ level: "quiet message", rule });
+  const knock = (rule: string): Written => ({ level: "knock", rule });
   const answers: Record<string, Response> = {
     "/urgent": knock(RULE),
     "/model-knock": knock(modelKnockRule(0.9, 0.5)),
@@ -599,4 +641,340 @@ test("the repository holds at least two short faults with the answer no-person",
     expect(fault.stopAfterMs, fault.name).toBeGreaterThan(0);
     expect(fault.stopAfterMs ?? Infinity, fault.name).toBeLessThan(defaultWait);
   }
+});
+
+// The runs of a scenario (#181).
+type Opts = { waitMs: number; intervalMs: number; runs?: number; quietLimitMs?: number };
+
+async function runRuns(folder: string, lab: Lab, opts: Opts) {
+  const out = mkdtempSync(join(tmpdir(), "oneknock-result-"));
+  const file = join(out, "result.json");
+  const lines: string[] = [];
+  const code = await main(folder, file, lab, opts, (line) => lines.push(line));
+  return { code, file, lines, result: existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined };
+}
+
+// intents/work-item-181.md, check 1
+test("each scenario runs the set number of times and each run starts the lab service again", async () => {
+  const folder = folderWith({
+    "a.json": scenario("a", "person", "defect", "/a"),
+    "b.json": scenario("b", "person", "downtime"),
+    "c.json": shortFault("c", 15),
+  });
+  const lab = new FakeLab((c) => (c === "/a" || c === "downtime" ? "knock" : undefined));
+  lab.answerEachRun = true;
+  const { code, result } = await runRuns(folder, lab, { waitMs: 20, intervalMs: 10, runs: 3 });
+  expect(code).toBe(0);
+  const runOfA = ["restart", "send GET /a"];
+  const runOfB = ["restart", "stop", "start"];
+  const runOfC = [
+    "restart",
+    "control POST /on",
+    "send GET /x",
+    "pause 10",
+    "send GET /x",
+    "pause 5",
+    "control POST /off",
+    "send GET /y",
+    "pause 5",
+    "send GET /y",
+  ];
+  // One run after the other, each scenario 3 times before the next, in the order of the file names.
+  expect(steps(lab)).toEqual([...runOfA, ...runOfA, ...runOfA, ...runOfB, ...runOfB, ...runOfB, ...runOfC, ...runOfC, ...runOfC]);
+  expect(result.runsPerScenario).toBe(3);
+  expect(result.scenarios.map((r: { name: string; runCount: number; action: string }) => [r.name, r.runCount, r.action])).toEqual([
+    ["a", 3, "knock"],
+    ["b", 3, "knock"],
+    ["c", 3, "no-knock"],
+  ]);
+});
+
+// intents/work-item-181.md, check 2
+test("the number of runs comes from a flag or from lab/.env and a wrong value stops the run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "oneknock-env-"));
+  const envFile = join(dir, ".env");
+  writeFileSync(envFile, "LAB_RUNS=2\n");
+  const missing = join(dir, "missing");
+  expect(resolveSettings(["--env-file", envFile, "s", "r.json"], dir).options.runs).toBe(2);
+  expect(resolveSettings(["--env-file", envFile, "--runs", "3", "s", "r.json"], dir).options.runs).toBe(3);
+  expect(resolveSettings(["--env-file", missing, "--runs", "1", "s", "r.json"], dir).options.runs).toBe(1);
+
+  // With neither, the command runs each scenario one time.
+  const none = resolveSettings(["--env-file", missing, "s", "r.json"], dir).options;
+  const lab = new FakeLab((c) => (c === "/a" ? "knock" : undefined));
+  lab.answerEachRun = true;
+  const { result } = await runRuns(folderWith({ "a.json": scenario("a", "person", "defect", "/a") }), lab, none);
+  expect(result.runsPerScenario).toBe(1);
+  expect(result.scenarios[0].runCount).toBe(1);
+  expect(lab.log.filter((l) => l === "restart")).toHaveLength(1);
+
+  const wrongEnv = join(dir, "wrong.env");
+  for (const wrong of ["0", "-1", "1.5", "x", "", " 2"]) {
+    expect(() => resolveSettings(["--env-file", missing, "--runs", wrong, "s", "r.json"], dir), wrong).toThrow(/runs/);
+    writeFileSync(wrongEnv, `LAB_RUNS=${wrong}x\n`);
+    expect(() => resolveSettings(["--env-file", wrongEnv, "s", "r.json"], dir), wrong).toThrow(/LAB_RUNS/);
+  }
+
+  // The command: exit code 1, an error that names the setting, and no result file, before any run.
+  // Node reads a flag --env-file itself, also after the name of the script, so the file must exist.
+  const resultFile = join(dir, "result.json");
+  const emptyEnv = join(dir, "empty.env");
+  writeFileSync(emptyEnv, "");
+  const folder = folderWith({ "a.json": scenario("a", "person", "defect", "/a") });
+  const command = spawnSync(process.execPath, [join(root, "lab", "scenarios.ts"), folder, resultFile, "--env-file", emptyEnv, "--runs", "0"], {
+    encoding: "utf8",
+  });
+  expect(command.status).toBe(1);
+  expect(command.stderr).toContain("--runs or LAB_RUNS");
+  expect(existsSync(resultFile)).toBe(false);
+});
+
+// intents/work-item-181.md, check 3
+test("with no setting of the runs each scenario runs one time and the result reads as today", async () => {
+  const folder = folderWith({
+    "a.json": scenario("a", "person", "defect", "/a"),
+    "b.json": scenario("b", "no-person", "healthy", "/b"),
+    "c.json": scenario("c", "person", "defect", "/c"),
+  });
+  const lab = new FakeLab((c) => (c === "/a" ? { level: "knock", rule: modelKnockRule(0.97, 0.5) } : c === "/b" ? "knock" : undefined));
+  const { code, result, lines } = await runRuns(folder, lab, options);
+  expect(code).toBe(0);
+  expect(result.scenarios).toEqual([
+    {
+      name: "a",
+      answer: "person",
+      action: "knock",
+      right: true,
+      decidedBy: "model",
+      modelJudged: true,
+      rules: [modelKnockRule(0.97, 0.5)],
+      runCount: 1,
+      rightRuns: 1,
+      runs: [{ action: "knock", right: true, decidedBy: "model", modelJudged: true, rules: [modelKnockRule(0.97, 0.5)], modelNumbers: [0.97] }],
+      modelLowest: 0.97,
+      modelHighest: 0.97,
+    },
+    oneRun({ name: "b", answer: "no-person", action: "knock", right: false, decidedBy: "rule", modelJudged: false, rules: [RULE] }),
+    oneRun({ name: "c", answer: "person", action: "no-knock", right: false, decidedBy: "no message", modelJudged: false, rules: [] }),
+  ]);
+  expect(result.falsePositives).toBe(1);
+  expect(result.falseNegatives).toBe(1);
+  expect(result.noPersonScenarios).toBe(1);
+  expect(result.noPersonModelJudged).toBe(0);
+  expect(result.runsPerScenario).toBe(1);
+  expect(result.allRightScenarios).toBe(1);
+  expect(lab.log.filter((l) => l === "restart")).toHaveLength(3);
+  expect(lines).toContain("false positives: 1");
+  expect(lines).toContain("false negatives: 1");
+  expect(lines).toContain("scenarios right in each of their runs: 1 of 3");
+});
+
+// intents/work-item-181.md, check 4
+test("the result of a scenario names each run, how many were right, and the lowest and the highest number of the model", async () => {
+  // The number of the model comes back from the rule texts of the core, and from no other rule.
+  expect(modelNumberOf(modelKnockRule(0.97, 0.5))).toBe(0.97);
+  expect(modelNumberOf(modelQuietRule(0.05, 0.5))).toBe(0.05);
+  expect(modelNumberOf(modelQuietRule(0, 0.5))).toBe(0);
+  for (const rule of [
+    RULE,
+    TIME_LIMIT_RULE,
+    CLOSED_BEFORE_RESULT_RULE,
+    modelFailureRule("down"),
+    MODEL_RULE_START,
+    `${MODEL_RULE_START} x is below the threshold 0.5`,
+    `${MODEL_RULE_START} 0.4 is near 0.5`,
+  ]) {
+    expect(modelNumberOf(rule), rule).toBeUndefined();
+  }
+
+  const folder = folderWith({ "a.json": scenario("a", "person", "defect", "/a"), "b.json": scenario("b", "person", "defect", "/b") });
+  const byRun: Response[] = [
+    { level: "knock", rule: modelKnockRule(0.9, 0.5) },
+    [
+      { level: "quiet message", rule: modelQuietRule(0.3, 0.5) },
+      { level: "quiet message", rule: CLOSED_BEFORE_RESULT_RULE },
+    ],
+    "knock",
+  ];
+  const lab: FakeLab = new FakeLab((c) => (c === "/a" ? byRun[lab.restarts - 1] : c === "/b" ? "knock" : undefined));
+  lab.answerEachRun = true;
+  const { result } = await runRuns(folder, lab, { waitMs: 20, intervalMs: 10, runs: 3 });
+  const [a, b] = result.scenarios;
+  expect(a).toEqual({
+    name: "a",
+    answer: "person",
+    action: "mixed",
+    right: false,
+    decidedBy: "mixed",
+    modelJudged: false,
+    rules: [modelKnockRule(0.9, 0.5), modelQuietRule(0.3, 0.5), CLOSED_BEFORE_RESULT_RULE, RULE],
+    runCount: 3,
+    rightRuns: 2,
+    runs: [
+      { action: "knock", right: true, decidedBy: "model", modelJudged: true, rules: [modelKnockRule(0.9, 0.5)], modelNumbers: [0.9] },
+      {
+        action: "no-knock",
+        right: false,
+        decidedBy: "model",
+        modelJudged: true,
+        rules: [modelQuietRule(0.3, 0.5), CLOSED_BEFORE_RESULT_RULE],
+        modelNumbers: [0.3],
+      },
+      { action: "knock", right: true, decidedBy: "rule", modelJudged: false, rules: [RULE], modelNumbers: [] },
+    ],
+    modelLowest: 0.3,
+    modelHighest: 0.9,
+  });
+  // Runs that agree keep their value; with no number of the model, the lowest and the highest are null.
+  expect(b).toMatchObject({ action: "knock", right: true, decidedBy: "rule", runCount: 3, rightRuns: 3, modelLowest: null, modelHighest: null });
+  expect(b.rules).toEqual([RULE, RULE, RULE]);
+});
+
+// intents/work-item-181.md, check 5
+test("the counts count each run and the command prints the scenarios right in each of their runs", async () => {
+  const folder = folderWith({
+    "n.json": scenario("n", "no-person", "healthy", "/n"),
+    "p.json": scenario("p", "person", "defect", "/p"),
+    "q.json": scenario("q", "person", "defect", "/q"),
+  });
+  // n: a knock in its first run only (one false positive); p: a knock in its first run only (one false negative);
+  // q: a knock in each run.
+  const lab: FakeLab = new FakeLab((c) => {
+    const first = lab.restarts % 2 === 1;
+    return c === "/q" || ((c === "/n" || c === "/p") && first) ? "knock" : undefined;
+  });
+  lab.answerEachRun = true;
+  const { code, result, lines } = await runRuns(folder, lab, { waitMs: 20, intervalMs: 10, runs: 2 });
+  expect(code).toBe(0);
+  expect(result.scenarios.map((r: { rightRuns: number }) => r.rightRuns)).toEqual([1, 1, 2]);
+  expect(result.falsePositives).toBe(1);
+  expect(result.falseNegatives).toBe(1);
+  expect(result.allRightScenarios).toBe(1);
+  expect(result.runsPerScenario).toBe(2);
+  expect(result.noPersonScenarios).toBe(1);
+  expect(lines).toContain("false positives: 1");
+  expect(lines).toContain("false negatives: 1");
+  expect(lines).toContain("scenarios right in each of their runs: 1 of 3");
+});
+
+// intents/work-item-181.md, check 6
+test("a run does not start while an alert of a run before still fires", async () => {
+  const lab = new FakeLab((c) => (c === "/a" || c === "downtime" ? "knock" : undefined));
+  lab.answerEachRun = true;
+  // Before the first run an alert of before the command fires; before the second run, two alerts of the first.
+  lab.alerts = [["Before"], [], ["HighErrors", "TargetDown"], ["HighErrors"], [], ["TargetDown"], []];
+  const folder = folderWith({ "a.json": scenario("a", "person", "defect", "/a"), "b.json": scenario("b", "person", "downtime") });
+  const { code } = await runRuns(folder, lab, { waitMs: 20, intervalMs: 10, runs: 2 });
+  expect(code).toBe(0);
+  expect(steps(lab)).toEqual([
+    "restart",
+    "alerts Before",
+    "pause 10",
+    "alerts ",
+    "send GET /a",
+    "restart",
+    "alerts HighErrors,TargetDown",
+    "pause 10",
+    "alerts HighErrors",
+    "pause 10",
+    "alerts ",
+    "send GET /a",
+    "restart",
+    "alerts TargetDown",
+    "pause 10",
+    "alerts ",
+    "stop",
+    "start",
+    "restart",
+    "alerts ",
+    "stop",
+    "start",
+  ]);
+});
+
+// intents/work-item-181.md, check 7
+test("a message of an alert of a run before does not give the next run its action", async () => {
+  // The first run gets no message; in the second, a late knock of the alert of the first run lands in the record
+  // with its old start, and a quiet message of the model for the alert of the second run.
+  class LateKnockLab extends FakeLab {
+    private reads = 0;
+    override async readRecord() {
+      // The first read of a run marks its start in the record; the lines come after it.
+      if (this.restarts === 2 && ++this.reads === 2) {
+        this.record.push({ level: "knock", rule: TIME_LIMIT_RULE, startTime: new Date(Date.now() - 600000).toISOString() });
+        this.record.push({ level: "quiet message", rule: modelQuietRule(0.2, 0.5), startTime: new Date().toISOString() });
+      }
+      return [...this.record];
+    }
+  }
+  const lab = new LateKnockLab(() => undefined);
+  const { code, result } = await runRuns(folderWith({ "a.json": scenario("a", "no-person", "healthy", "/a") }), lab, {
+    waitMs: 20,
+    intervalMs: 10,
+    runs: 2,
+  });
+  expect(code).toBe(0);
+  const [row] = result.scenarios;
+  expect(row.runs[1]).toEqual({
+    action: "no-knock",
+    right: true,
+    decidedBy: "model",
+    modelJudged: true,
+    rules: [modelQuietRule(0.2, 0.5)],
+    modelNumbers: [0.2],
+  });
+  expect(row.rules).not.toContain(TIME_LIMIT_RULE);
+  expect(row).toMatchObject({ action: "no-knock", right: true, rightRuns: 2 });
+  expect(result.falsePositives).toBe(0);
+
+  // The record of the real lab: each line needs a startTime that is a time.
+  const line = (o: Record<string, unknown>) => JSON.stringify(o);
+  const good = { level: "knock", identity: "x", startTime: "2026-12-16T10:00:00Z", rule: RULE };
+  expect(readRecordText(`${line(good)}\n`)).toEqual([{ level: "knock", rule: RULE, startTime: "2026-12-16T10:00:00Z" }]);
+  const noStart: Record<string, unknown> = { ...good };
+  delete noStart.startTime;
+  expect(() => readRecordText(`${line(good)}\n${line(noStart)}\n`)).toThrow(/line 2 holds no "startTime"/);
+  expect(() => readRecordText(`${line({ ...good, startTime: "soon" })}\n`)).toThrow(/line 1 holds no "startTime"/);
+  expect(() => readRecordText(`${line({ ...good, rule: undefined })}\n`)).toThrow(/line 1 holds no "level" or no "rule"/);
+});
+
+// intents/work-item-181.md, check 8
+test("a wait for a quiet lab that passes its limit stops the run and writes no result file", async () => {
+  const folder = folderWith({ "a.json": scenario("a", "person", "defect", "/a"), "b.json": scenario("b", "person", "defect", "/b") });
+  const lab = new FakeLab((c) => (c === "/a" ? "knock" : undefined));
+  // The first scenario runs; before the second, alerts fire until past the limit.
+  lab.alerts = [[], ...Array.from({ length: 10 }, () => ["HighErrors", "TargetDown"])];
+  const { code, lines, file } = await runRuns(folder, lab, { waitMs: 20, intervalMs: 10, quietLimitMs: 25 });
+  expect(code).toBe(1);
+  const text = lines.join("\n");
+  expect(text).toContain('scenario "b"');
+  expect(text).toContain("quiet lab");
+  expect(text).toContain("HighErrors, TargetDown");
+  expect(existsSync(file)).toBe(false);
+  // The pauses do not pass the limit, and the second scenario sends no request.
+  expect(steps(lab).slice(-8)).toEqual([
+    "restart",
+    "alerts HighErrors,TargetDown",
+    "pause 10",
+    "alerts HighErrors,TargetDown",
+    "pause 10",
+    "alerts HighErrors,TargetDown",
+    "pause 5",
+    "alerts HighErrors,TargetDown",
+  ]);
+  expect(lab.log).not.toContain("send GET /b");
+
+  // The limit and the address of Prometheus come from a flag or from lab/.env, with their defaults.
+  const dir = mkdtempSync(join(tmpdir(), "oneknock-env-"));
+  const envFile = join(dir, ".env");
+  writeFileSync(envFile, "LAB_QUIET_LIMIT_MS=5000\nLAB_PROMETHEUS_PORT=9999\n");
+  const fromEnv = resolveSettings(["--env-file", envFile, "s", "r.json"], dir);
+  expect(fromEnv.options.quietLimitMs).toBe(5000);
+  expect(fromEnv.settings.prometheusUrl).toBe("http://127.0.0.1:9999");
+  const flags = resolveSettings(["--env-file", envFile, "--quiet-limit-ms", "7", "--prometheus-url", "http://p.example:1", "s", "r.json"], dir);
+  expect(flags.options.quietLimitMs).toBe(7);
+  expect(flags.settings.prometheusUrl).toBe("http://p.example:1");
+  const none = resolveSettings(["--env-file", join(dir, "missing"), "s", "r.json"], dir);
+  expect(none.options.quietLimitMs).toBeUndefined();
+  expect(none.settings.prometheusUrl).toBe("http://127.0.0.1:9090");
 });
