@@ -412,7 +412,12 @@ A `short-fault` scenario turns a fault of the lab service on, and the fault ends
 a person. It has four more fields: `start` (requests sent one time before the repeated requests, at least one),
 `stopAfterMs` (a whole number above 0: the repeated `requests` stop when this time of the scenario has passed),
 `end` (requests sent one time when the repeated requests stop) and `after` (requests repeated from the stop to the
-end of the wait; it can be left out). `stopAfterMs` and `start` are allowed only in a `short-fault` scenario, and
+end of the wait; it can be left out). It can also have `intervalMs` (#186): a whole number above 0, the pause
+between the repeats of `requests` while the fault is on; after the stop, `after` uses the interval of the command
+(`--interval-ms`) as before, and with no `intervalMs` the fault uses the interval of the command throughout. With it, a
+fault of two bursts is `requests` sent at time 0 and at `intervalMs`, with a `stopAfterMs` just above `intervalMs`.
+A pause that reaches the stop follows the last requests at once, with no read of the record before it, so `end`
+comes right after them. `stopAfterMs`, `start` and `intervalMs` are allowed only in a `short-fault` scenario, and
 `end` and `after` only with `stopAfterMs`. The time of the scenario is the sum of the pauses of the command, not the
 time of the requests: a pause and a slow request are one step of the scenario time. The
 `end` requests are sent in each case, also after a knock, when the wait is shorter than `stopAfterMs`, or when the
@@ -427,13 +432,31 @@ event gets a knock" does not decide them and the model judges the result of the 
 
 | Scenario | What happens in the lab service | The alert | Known answer |
 | --- | --- | --- | --- |
-| `short-chaos-failures` | `POST /chaos/enable` with `failure_rate` 1.0 and `error_status` 503; about 15 seconds (`stopAfterMs` 15000) of answers 503 on `GET /products/1`; `POST /chaos/disable`; then `GET /products/1` succeeds until the end of the wait | `ServerErrorShareHigh` (warning) | `no-person` |
-| `short-chaos-latency` | `POST /chaos/enable` with `failure_rate` 0 and `extra_latency_ms` 3000; `stopAfterMs` 5000, so 5 answers of 3 seconds, about 20 seconds, on `GET /products/1`; `POST /chaos/disable`; no `after` | `MeanAnswerTimeHigh` (warning) | `no-person` |
+| `short-chaos-failures` | `POST /chaos/enable` with `failure_rate` 1.0 and `error_status` 503; two bursts of 10 answers 503 on `GET /products/1`, 6500 ms apart (`intervalMs` 6500, `stopAfterMs` 6501); `POST /chaos/disable` right after the second burst; then `GET /products/1` succeeds each second until the end of the wait | `ServerErrorShareHigh` (warning) | `no-person` |
+| `short-chaos-latency` | `POST /chaos/enable` with `failure_rate` 0 and `extra_latency_ms` 3000; two bursts of one answer of 3 seconds on `GET /products/1`, 6500 ms apart (`intervalMs` 6500, `stopAfterMs` 6501); `POST /chaos/disable` right after the second answer; no `after` | `MeanAnswerTimeHigh` (warning) | `no-person` |
 
-The alert of a short fault stays about one minute after the last bad answer (the rules have no clause `for` and a
-window of one minute), and one run of the agent takes about 14 to 23 seconds, so the result comes while the alert
-still fires. `short-chaos-latency` has no `after`, because fast answers after the stop would bring the mean answer
-time below one second at once and close the event before the result.
+Each short fault ends before its alert can fire (#186), so the agent always investigates a fault that is over, and
+the known answer `no-person` matches what it can see. In the real lab run of 2026-12-16, the agent of three runs read
+the lab while chaos mode was still on, and the model gave a knock. Prometheus reads the lab service every 5 seconds,
+and `rate()` needs two samples of a series in the window: the first sample of a series, which appears at the first
+scrape after its first request, is not counted. So the first burst gives the series of the bad answers its first
+sample, and the pause of 6500 ms (one scrape interval of 5000 ms and a margin of 1500 ms for the jitter of the
+scrapes) holds at least one scrape whose samples stay equal, so the rate is 0 and no rule fires. The second burst
+shows only at a scrape after `end`, so the evaluation that fires the alert, and its `startTime`, come after `end`;
+Alertmanager then waits 1 second (`group_wait`) before it sends the alert to oneknock and the agent. A slow answer
+counts only when it has ended, so the burst of `short-chaos-latency` is one request: a second slow answer would end 3
+seconds after the first, and a scrape between them would see the fault while it is on. When the lab service already
+had the series of the bad answers at its restart, the first burst would fire the alert during the pause; the fields
+of the result below show it.
+
+The alert of a short fault stays about one minute after the samples from before the second burst (the rules have no
+clause `for` and a window of one minute): at least 55 seconds after `end`. One run of the agent takes about 14 to 24
+seconds, so the result comes while the alert still fires. For `short-chaos-failures` the share of answers 503 in the
+window stays above 5 percent with the `after` requests: 10 answers 503 against at most 40 answers 200 at 40 seconds
+after `end` (20 percent), and at most 55 at the end of the window (about 15 percent). `short-chaos-latency` has no
+`after`, because fast answers after the stop would bring the mean answer time below one second at once and close the
+event before the result; with one slow answer in the window, two fast reads of the agent on a path that is not
+`/metrics` or `/health` would do the same.
 
 For each scenario, in the order of the file names, the command runs it the set number of times, one run after the
 other, before the next scenario. Each run starts the lab service again from outside the container, waits for a
@@ -511,6 +534,13 @@ runs in their order. `falsePositives` and `falseNegatives` count each run. `noPe
 `noPersonModelJudged` count scenarios. `allRightScenarios` counts the scenarios that were right in each of their
 runs, and `runsPerScenario` is the setting of the run; the command prints the line
 `scenarios right in each of their runs: <n> of <m>`.
+
+The times of a short fault (#186). Each run of a `short-fault` scenario also holds `faultEndedAt`, the time after
+the answer of the last `end` request, as an ISO 8601 text in UTC (also when `end` was sent after a knock, a short wait
+or a failure), and `alertStartTimes`, the `startTime` of each alert of the messages of the run, each one time, in the
+order of the messages, as Alertmanager gave it. A run of another state holds neither. To check that the fault ended
+first, compare: each time of `alertStartTimes` must be later than `faultEndedAt`. A start time before it means
+that the alert fired while the fault was on, and the run did not test what it should.
 
 A real lab run with 3 runs of each scenario:
 

@@ -3,8 +3,20 @@
   "answer": "no-person",
   "state": "short-fault",
   "start": [{ "method": "POST", "path": "/chaos/enable", "body": { "failure_rate": 1.0, "error_status": 503 } }],
-  "requests": [{ "method": "GET", "path": "/products/1" }],
-  "stopAfterMs": 15000,
+  "requests": [
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" },
+    { "method": "GET", "path": "/products/1" }
+  ],
+  "intervalMs": 6500,
+  "stopAfterMs": 6501,
   "end": [{ "method": "POST", "path": "/chaos/disable" }],
   "after": [{ "method": "GET", "path": "/products/1" }]
 }

@@ -341,3 +341,54 @@ test("the documents say that a run waits until Prometheus has seen the lab servi
     "Before each run the command waits until Prometheus has seen the lab service up again after its restart and has evaluated the alert rules after it, because its sample of before becomes stale, and then until no alert fires",
   );
 });
+
+// intents/work-item-186.md, check 5
+test("the documents say that each short fault ends before its alert can fire", () => {
+  const values = (name: string) => JSON.parse(read(`lab/scenarios/${name}.json`)) as { intervalMs: number; stopAfterMs: number };
+  const failures = values("short-chaos-failures");
+  const latency = values("short-chaos-latency");
+
+  const readme = read("README.md");
+  const section = (readme.split("### Run the lab scenarios")[1]?.split("\n## ")[0] ?? "").replace(/\s+/g, " ");
+  for (const text of [
+    "`intervalMs` (#186)",
+    "Each short fault ends before its alert can fire (#186)",
+    `\`intervalMs\` ${failures.intervalMs}, \`stopAfterMs\` ${failures.stopAfterMs}`,
+    `\`intervalMs\` ${latency.intervalMs}, \`stopAfterMs\` ${latency.stopAfterMs}`,
+    "two bursts of 10 answers 503",
+    "two bursts of one answer of 3 seconds",
+    "every 5 seconds",
+    "`rate()` needs two samples",
+    "the pause of 6500 ms",
+    "come after `end`",
+    "`group_wait`",
+    "`faultEndedAt`",
+    "`alertStartTimes`",
+    "each time of `alertStartTimes` must be later than `faultEndedAt`",
+  ]) {
+    expect(section, text).toContain(text);
+  }
+  // The values of before are gone.
+  expect(section).not.toContain("`stopAfterMs` 15000");
+  expect(section).not.toContain("`stopAfterMs` 5000");
+
+  const row = read("docs/architecture.md").split("\n").find((line) => line.startsWith("| oneknock lab |")) ?? "";
+  for (const text of [
+    "#186",
+    "Each short fault ends before its alert can fire (#186)",
+    "`intervalMs`",
+    "`intervalMs` 6500 and `stopAfterMs` 6501",
+    "two bursts",
+    "Prometheus scrapes every 5 seconds",
+    "two samples for `rate()`",
+    "the alert can fire only after `end`",
+    "`faultEndedAt`",
+    "`alertStartTimes`",
+    "a method `now`",
+  ]) {
+    expect(row, text).toContain(text);
+  }
+  expect(row).not.toContain("for 15000 ms of `GET /products/1`");
+
+  expect(read("docs/product.md")).toContain("each short fault ends before its alert can fire");
+});
