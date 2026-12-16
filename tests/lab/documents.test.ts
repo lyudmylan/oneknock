@@ -297,3 +297,47 @@ test("the documents describe the runs of each scenario and the fields of their r
     expect(product, text).toContain(text);
   }
 });
+
+// intents/work-item-183.md, check 5
+test("the documents say that a run waits until Prometheus has seen the lab service up after its restart", () => {
+  const readme = read("README.md");
+  const section = (readme.split("### Run the lab scenarios")[1]?.split("\n## ")[0] ?? "").replace(/\s+/g, " ");
+  for (const text of [
+    "The wait for the lab service after its restart (#183)",
+    "every 5 seconds",
+    "before Prometheus has seen the restart",
+    "`TargetDown` then starts in the run",
+    '`up{job="lab-service"}[1m]`',
+    "`/api/v1/query`",
+    "evaluated after that sample",
+    "`/api/v1/rules`",
+    "A sample with the value 0, or one from before the restart, does not end the wait",
+    "`--quiet-limit-ms` or `LAB_QUIET_LIMIT_MS`, counted on its own",
+    "exit code 1",
+    "no result file",
+    "an alert that the restart raises starts before the start of the run and does not count for the run",
+  ]) {
+    expect(section, text).toContain(text);
+  }
+
+  const row = read("docs/architecture.md").split("\n").find((line) => line.startsWith("| oneknock lab |")) ?? "";
+  for (const text of [
+    "#183",
+    "every 5 seconds",
+    "`TargetDown`",
+    "`serviceUp`",
+    "`lastRuleEvaluation`",
+    '`up{job="lab-service"}[1m]`',
+    "`lastEvaluation`",
+    "no margin",
+    "`LAB_QUIET_LIMIT_MS`, counted on its own",
+    "An alert that the restart raises so starts before the start of the run",
+  ]) {
+    expect(row, text).toContain(text);
+  }
+
+  const product = read("docs/product.md");
+  expect(product).toContain(
+    "Before each run the command waits until Prometheus has seen the lab service up again after its restart and has evaluated the alert rules after it, because its sample of before becomes stale, and then until no alert fires",
+  );
+});

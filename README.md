@@ -442,8 +442,21 @@ container for `downtime`, waits at most `--wait-ms` for the action of oneknock, 
 a run is `knock` when the record holds a message with the level `knock` for the run, and `no-knock` otherwise.
 
 The runs are kept apart. The command restarts only the lab service, not Prometheus, Alertmanager or oneknock, so an
-alert of one run could be still firing when the next run starts. Two things keep it out of the next run:
+alert of one run could be still firing when the next run starts. Three things keep it out of the next run:
 
+- The wait for the lab service after its restart (#183). Prometheus reads the target and evaluates the alert rules
+  every 5 seconds, so a check for a quiet lab right after the restart can come before Prometheus has seen the
+  restart; `TargetDown` then starts in the run, and the urgent rule gives it a knock that its scenario did not
+  cause. So after the restart the command waits until Prometheus holds a sample of `up` of the lab service with the
+  value 1 whose time is after the restart (the query `up{job="lab-service"}[1m]` at `/api/v1/query`), and then
+  until the alert rules were evaluated after that sample (`lastEvaluation` of each group at `/api/v1/rules`). A
+  sample with the value 0, or one from before the restart, does not end the wait. The times are compared with no
+  margin, because the host and the containers share one clock and an error only costs one more scrape. Its limit is
+  the limit of the wait for a quiet lab, `--quiet-limit-ms` or `LAB_QUIET_LIMIT_MS`, counted on its own. A wait
+  that passes it stops the command with exit code 1, an error that names the scenario, the run and what Prometheus
+  did not show (no sample of the lab service up after its restart, or no evaluation of the alert rules after it),
+  and no result file. Then comes the wait for a quiet lab, so an alert of the restart that still fires or is pending
+  ends first: an alert that the restart raises starts before the start of the run and does not count for the run.
 - The wait for a quiet lab. Before the requests of each run, also the first, the command asks the API of alerts of
   Prometheus (`/api/v1/alerts`, at `--prometheus-url` or `LAB_PROMETHEUS_URL`, by default `http://127.0.0.1:` and
   `LAB_PROMETHEUS_PORT`, 9090) and waits until no alert fires or is pending. Its limit is `--quiet-limit-ms` or
