@@ -455,7 +455,9 @@ alert of one run could be still firing when the next run starts. Two things keep
   Alertmanager, is at or after the start of the run, less a margin of 1 second (the host and the containers share
   one clock). A late knock at the time limit, or a quiet message when the event of a run before closes, has the
   start of the old alert, so it does not give the run its action. A line of the record with no `startTime` is an
-  error of the record.
+  error of the record. A container clock that is more than 1 second behind the clock of the host, as can happen
+  when the engine of Docker runs in a virtual machine, drops the messages of the run with no error, and a knock
+  becomes `no-knock`; keep the clocks in step before a run.
 
 So one scenario for each folder is no longer needed to keep the scenarios apart.
 

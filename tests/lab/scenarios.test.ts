@@ -895,14 +895,16 @@ test("a run does not start while an alert of a run before still fires", async ()
 // intents/work-item-181.md, check 7
 test("a message of an alert of a run before does not give the next run its action", async () => {
   // The first run gets no message; in the second, a late knock of the alert of the first run lands in the record
-  // with its old start, and a quiet message of the model for the alert of the second run.
+  // with its old start, and a quiet message of the model for the alert of the second run, whose start is inside the
+  // margin of the start of the run.
   class LateKnockLab extends FakeLab {
     private reads = 0;
     override async readRecord() {
       // The first read of a run marks its start in the record; the lines come after it.
       if (this.restarts === 2 && ++this.reads === 2) {
         this.record.push({ level: "knock", rule: TIME_LIMIT_RULE, startTime: new Date(Date.now() - 600000).toISOString() });
-        this.record.push({ level: "quiet message", rule: modelQuietRule(0.2, 0.5), startTime: new Date().toISOString() });
+        // Its alert started half a second before the start of the run: inside the margin, so it counts.
+        this.record.push({ level: "quiet message", rule: modelQuietRule(0.2, 0.5), startTime: new Date(Date.now() - 500).toISOString() });
       }
       return [...this.record];
     }

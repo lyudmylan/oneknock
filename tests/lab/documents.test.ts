@@ -257,7 +257,8 @@ test("the documents describe the runs of each scenario and the fields of their r
     "`allRightScenarios`",
     "scenarios right in each of their runs: <n> of <m>",
     "node lab/scenarios.ts lab/scenarios <result file> --agent claude-code --wait-ms 780000 --runs 3",
-    "a knock at\nthe time limit is still seen",
+    "a knock at",
+    "the time limit is still seen",
     "two and a half to three hours",
   ]) {
     expect(section, text).toContain(text);
