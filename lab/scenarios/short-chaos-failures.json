@@ -1,0 +1,10 @@
+{
+  "name": "short-chaos-failures",
+  "answer": "no-person",
+  "state": "short-fault",
+  "start": [{ "method": "POST", "path": "/chaos/enable", "body": { "failure_rate": 1.0, "error_status": 503 } }],
+  "requests": [{ "method": "GET", "path": "/products/1" }],
+  "stopAfterMs": 15000,
+  "end": [{ "method": "POST", "path": "/chaos/disable" }],
+  "after": [{ "method": "GET", "path": "/products/1" }]
+}

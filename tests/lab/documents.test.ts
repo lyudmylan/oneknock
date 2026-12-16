@@ -182,3 +182,49 @@ test("the documents name the setting that turns off thinking, its default and th
     expect(labItem, part).toContain(part);
   }
 });
+
+// intents/work-item-178.md, check 8
+test("the documents describe the short faults and what decided each action", () => {
+  const readme = read("README.md");
+  const section = readme.split("### Run the lab scenarios")[1]?.split("\n## ")[0] ?? "";
+  for (const text of [
+    "`short-fault`",
+    "`start`",
+    "`stopAfterMs`",
+    "`end`",
+    "`after`",
+    "`short-chaos-failures`",
+    "`short-chaos-latency`",
+    "`no-person`",
+    "`decidedBy`",
+    "`modelJudged`",
+    "`rules`",
+    "`noPersonScenarios`",
+    "`noPersonModelJudged`",
+    "no-person scenarios that the model judged: <n> of <m>",
+    "`closed before judgement`",
+    "`time limit`",
+    "did not test the model",
+  ]) {
+    expect(section, text).toContain(text);
+  }
+  const row = read("docs/architecture.md").split("\n").find((line) => line.startsWith("| oneknock lab |")) ?? "";
+  for (const text of [
+    "#178",
+    "`short-fault`",
+    "`stopAfterMs`",
+    "short-chaos-failures",
+    "short-chaos-latency",
+    "`decidedBy`",
+    "`modelJudged`",
+    "`noPersonModelJudged`",
+    "did not test the model",
+    "Choice of the plan",
+  ]) {
+    expect(row, text).toContain(text);
+  }
+  const product = read("docs/product.md");
+  for (const text of ["short-chaos-failures", "short-chaos-latency", "no person is needed", "does not test the model"]) {
+    expect(product, text).toContain(text);
+  }
+});

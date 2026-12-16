@@ -391,15 +391,42 @@ is ready, that Alertmanager reaches oneknock and that Prometheus has loaded the 
 
 With the lab started, one command runs the scenarios: `node lab/scenarios.ts <folder> <result file>`. The folder
 of the scenarios is an input, so scenarios can live outside the repository. The folder `lab/scenarios/` holds the
-first scenarios: one for each seeded defect (D1 and D2), one for full downtime and one for the healthy state. The
+first scenarios: one for each seeded defect (D1 and D2), one for full downtime and one for the healthy state, and
+two short faults where an alert fires and no person is needed (#178). The
 settings come from flags (`--service-url`, `--project`, `--env-file`, `--compose-file`, `--record-file`,
 `--record-path`, `--wait-ms`, `--interval-ms`, `--agent`) or from `lab/.env` (`LAB_SERVICE_URL`, `LAB_PROJECT`,
 `LAB_COMPOSE_FILE`, `LAB_RECORD_FILE`, `LAB_WAIT_MS`, `LAB_INTERVAL_MS`, `LAB_AGENT`). With no `--record-file`, the command reads
 the record from the oneknock container.
 
 A scenario is one JSON file with four fields: `name`, `answer` (`person` or `no-person`), `state` (`healthy`,
-`defect` or `downtime`) and `requests` (a list of `method`, `path` and an optional `body`). A file that does not
+`defect`, `downtime` or `short-fault`) and `requests` (a list of `method`, `path` and an optional `body`). A file that does not
 hold this format stops the run with an error that names the file, and no result file is written.
+
+A `short-fault` scenario turns a fault of the lab service on, and the fault ends during the scenario with no act of
+a person. It has four more fields: `start` (requests sent one time before the repeated requests, at least one),
+`stopAfterMs` (a whole number above 0: the repeated `requests` stop when this time of the scenario has passed),
+`end` (requests sent one time when the repeated requests stop) and `after` (requests repeated from the stop to the
+end of the wait; it can be left out). `stopAfterMs` and `start` are allowed only in a `short-fault` scenario, and
+`end` and `after` only with `stopAfterMs`. The time of the scenario is the sum of the pauses of the command. The
+`end` requests are sent in each case, also after a knock, when the wait is shorter than `stopAfterMs`, or when the
+scenario fails, so a fault is not left on. A request of `start` or `end` that gets no status from 200 to 299, or no
+answer, stops the run with exit code 1 and an error that names the scenario and the request, and no result file is
+written: a fault that was not turned on would give a right answer that tests nothing.
+
+The two short faults of `lab/scenarios/` turn chaos mode of the lab service on and off. Their known answer is
+`no-person`: the fault ended with no act of a person, and after it the users get answers that succeed in a normal
+time, so a person has nothing left to do. Neither fires an alert with `severity: critical`, so the rule "an urgent
+event gets a knock" does not decide them and the model judges the result of the agent.
+
+| Scenario | What happens in the lab service | The alert | Known answer |
+| --- | --- | --- | --- |
+| `short-chaos-failures` | `POST /chaos/enable` with `failure_rate` 1.0 and `error_status` 503; about 15 seconds (`stopAfterMs` 15000) of answers 503 on `GET /products/1`; `POST /chaos/disable`; then `GET /products/1` succeeds until the end of the wait | `ServerErrorShareHigh` (warning) | `no-person` |
+| `short-chaos-latency` | `POST /chaos/enable` with `failure_rate` 0 and `extra_latency_ms` 3000; about 20 seconds (`stopAfterMs` 20000) of answers of 3 seconds on `GET /products/1`; `POST /chaos/disable`; no `after` | `MeanAnswerTimeHigh` (warning) | `no-person` |
+
+The alert of a short fault stays about one minute after the last bad answer (the rules have no clause `for` and a
+window of one minute), and one run of the agent takes about 14 to 23 seconds, so the result comes while the alert
+still fires. `short-chaos-latency` has no `after`, because fast answers after the stop would bring the mean answer
+time below one second at once and close the event before the result.
 
 For each scenario, in the order of the file names, the command starts the lab service again from outside the
 container, sends the requests itself for as long as it waits (the lab service sends none), stops and starts the
@@ -416,7 +443,21 @@ counts with this limit in mind.
 The result file is JSON. It holds each scenario with its known answer, its `action` and whether it is `right`, the
 count `falsePositives` (a knock for a scenario that needs no person) and the count `falseNegatives` (a scenario that
 needs a person and gets no knock). The command changes no number and prints both counts, also when they are above
-zero. The exit code is 0 when each scenario ran and 1 when one could not run. Without `--agent`, the field `agent`
+zero.
+
+Each scenario of the result also names what decided its action, from the field `rule` of the messages of the record
+after its start. `decidedBy` is `rule`, `model`, `time limit`, `closed before judgement` or `no message`: for a
+`knock`, what decided the first knock; for a `no-knock`, `model` when a message came from the model, else
+`closed before judgement` when a quiet message says that the event closed before the result, else `rule` for
+another quiet message, else `no message`. A knock because the model failed or the cost limit of the day was
+reached is `rule`: the model gave no number. `modelJudged` is `true` when a message of the scenario came from a
+number of the model and the threshold. `rules` holds the texts of the rules of those messages, in their order, as
+they are. The command takes these texts from the core of oneknock. The count `noPersonScenarios` is the number of
+scenarios with the answer `no-person`, and `noPersonModelJudged` the number of them with `modelJudged` true; the
+command prints the line `no-person scenarios that the model judged: <n> of <m>`. A `no-person` scenario where the
+model did not judge (the event closed before the result, or no message came) is right, because no knock is its known
+answer, but it did not test the model: a model that always says that a person is needed gets the same score
+there. The exit code is 0 when each scenario ran and 1 when one could not run. Without `--agent`, the field `agent`
 is `none`: a run with no agent that investigates ends each event at the time limit. With the agent of the lab
 running, run `node lab/scenarios.ts lab/scenarios <result file> --agent claude-code --wait-ms 420000`: the field
 `agent` is `claude-code`, with a note that an agent investigated each alert. Set `--wait-ms` above the time limit of

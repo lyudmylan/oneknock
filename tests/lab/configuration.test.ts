@@ -85,7 +85,8 @@ test("the instruction of the lab names no scenario", () => {
   const words = new Set(instruction.split(/[^a-z0-9_]+/).filter((word) => word !== ""));
   const folder = join(root, "lab", "scenarios");
   const files = readdirSync(folder).filter((name) => name.endsWith(".json"));
-  expect(files.length).toBe(4);
+  // The four first scenarios and the two short faults (#178).
+  expect(files.length).toBe(6);
   const forbidden = new Set<string>();
   const add = (text: string): void => {
     const lower = text.toLowerCase();
@@ -101,12 +102,15 @@ test("the instruction of the lab names no scenario", () => {
       name: string;
       state: string;
       requests: { method: string; path: string; body?: Record<string, unknown> }[];
+      start?: { method: string; path: string; body?: Record<string, unknown> }[];
+      end?: { method: string; path: string; body?: Record<string, unknown> }[];
+      after?: { method: string; path: string; body?: Record<string, unknown> }[];
     };
     add(file);
     add(file.replace(/\.json$/, ""));
     add(scenario.name);
     add(scenario.state);
-    for (const request of scenario.requests) {
+    for (const request of [...scenario.requests, ...(scenario.start ?? []), ...(scenario.end ?? []), ...(scenario.after ?? [])]) {
       add(request.path);
       for (const [key, value] of Object.entries(request.body ?? {})) {
         add(key);
