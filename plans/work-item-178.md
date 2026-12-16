@@ -52,11 +52,12 @@ Intent: `intents/work-item-178.md`, checks 1 to 10 (checks 11 and 12 are manual)
      while the alert still fires, and the model judges it. `after` lets the agent and the model see that each
      request succeeds again.
    - `short-chaos-latency.json`: `start` `POST /chaos/enable` with `failure_rate` 0 and `extra_latency_ms` 3000;
-     `requests` `GET /products/1`; `stopAfterMs` 20000; `end` `POST /chaos/disable`; no `after`. Reasons: an
+     `requests` `GET /products/1`; `stopAfterMs` 5000; `end` `POST /chaos/disable`; no `after`. Reasons: an
      answer of 3 seconds is three times the limit of `MeanAnswerTimeHigh` (warning), so a few fast reads of the
-     agent on `/products` do not bring the mean below 1 second before the result (about 6 slow answers hold 18
-     seconds); 3000 ms stays below the time limit of 5000 ms of one request of the command; 20 seconds gives about
-     6 slow answers (3 seconds and a pause of 1 second each). The alert stays about one minute after the last slow
+     agent on `/products` do not bring the mean below 1 second before the result (about 5 slow answers hold 15
+     seconds); 3000 ms stays below the time limit of 5000 ms of one request of the command; the time of the scenario counts
+     the pauses only, so a pause and a slow request are one step: 5000 ms gives 5 slow answers (3 seconds and a pause
+     of 1 second each), about 20 seconds of chaos mode, which ends before or near the result of the agent. The alert stays about one minute after the last slow
      answer, so the result of the agent comes before its end. No `after`, as the intent says: fast answers would
      bring the mean below 1 second at once and close the event before the result. A rate of 0 makes no request
      fail, so no other rule fires. Both `stopAfterMs` are below the default wait of 60000 ms.

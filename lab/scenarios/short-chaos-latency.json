@@ -4,6 +4,6 @@
   "state": "short-fault",
   "start": [{ "method": "POST", "path": "/chaos/enable", "body": { "failure_rate": 0, "extra_latency_ms": 3000 } }],
   "requests": [{ "method": "GET", "path": "/products/1" }],
-  "stopAfterMs": 20000,
+  "stopAfterMs": 5000,
   "end": [{ "method": "POST", "path": "/chaos/disable" }]
 }

@@ -407,7 +407,8 @@ a person. It has four more fields: `start` (requests sent one time before the re
 `stopAfterMs` (a whole number above 0: the repeated `requests` stop when this time of the scenario has passed),
 `end` (requests sent one time when the repeated requests stop) and `after` (requests repeated from the stop to the
 end of the wait; it can be left out). `stopAfterMs` and `start` are allowed only in a `short-fault` scenario, and
-`end` and `after` only with `stopAfterMs`. The time of the scenario is the sum of the pauses of the command. The
+`end` and `after` only with `stopAfterMs`. The time of the scenario is the sum of the pauses of the command, not the
+time of the requests: a pause and a slow request are one step of the scenario time. The
 `end` requests are sent in each case, also after a knock, when the wait is shorter than `stopAfterMs`, or when the
 scenario fails, so a fault is not left on. A request of `start` or `end` that gets no status from 200 to 299, or no
 answer, stops the run with exit code 1 and an error that names the scenario and the request, and no result file is
@@ -421,7 +422,7 @@ event gets a knock" does not decide them and the model judges the result of the 
 | Scenario | What happens in the lab service | The alert | Known answer |
 | --- | --- | --- | --- |
 | `short-chaos-failures` | `POST /chaos/enable` with `failure_rate` 1.0 and `error_status` 503; about 15 seconds (`stopAfterMs` 15000) of answers 503 on `GET /products/1`; `POST /chaos/disable`; then `GET /products/1` succeeds until the end of the wait | `ServerErrorShareHigh` (warning) | `no-person` |
-| `short-chaos-latency` | `POST /chaos/enable` with `failure_rate` 0 and `extra_latency_ms` 3000; about 20 seconds (`stopAfterMs` 20000) of answers of 3 seconds on `GET /products/1`; `POST /chaos/disable`; no `after` | `MeanAnswerTimeHigh` (warning) | `no-person` |
+| `short-chaos-latency` | `POST /chaos/enable` with `failure_rate` 0 and `extra_latency_ms` 3000; `stopAfterMs` 5000, so 5 answers of 3 seconds, about 20 seconds, on `GET /products/1`; `POST /chaos/disable`; no `after` | `MeanAnswerTimeHigh` (warning) | `no-person` |
 
 The alert of a short fault stays about one minute after the last bad answer (the rules have no clause `for` and a
 window of one minute), and one run of the agent takes about 14 to 23 seconds, so the result comes while the alert
