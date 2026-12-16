@@ -228,3 +228,72 @@ test("the documents describe the short faults and what decided each action", () 
     expect(product, text).toContain(text);
   }
 });
+
+// intents/work-item-181.md, check 9
+test("the documents describe the runs of each scenario and the fields of their result", () => {
+  const readme = read("README.md");
+  const section = readme.split("### Run the lab scenarios")[1]?.split("\n## ")[0] ?? "";
+  for (const text of [
+    "`--runs`",
+    "`LAB_RUNS`",
+    "by default 1",
+    "starts the lab service again",
+    "wait for a quiet lab",
+    "/api/v1/alerts",
+    "`--prometheus-url`",
+    "`LAB_PROMETHEUS_URL`",
+    "`--quiet-limit-ms`",
+    "`LAB_QUIET_LIMIT_MS`",
+    "180000 ms",
+    "`startTime`",
+    "Only the messages of the run count",
+    "`runCount`",
+    "`rightRuns`",
+    "`runs`",
+    "`modelNumbers`",
+    "`modelLowest`",
+    "`modelHighest`",
+    "`mixed`",
+    "`allRightScenarios`",
+    "scenarios right in each of their runs: <n> of <m>",
+    "node lab/scenarios.ts lab/scenarios <result file> --agent claude-code --wait-ms 780000 --runs 3",
+    "a knock at",
+    "the time limit is still seen",
+    "two and a half to three hours",
+  ]) {
+    expect(section, text).toContain(text);
+  }
+  // The known limit of before is stale: the advice of one scenario for each folder is gone.
+  expect(section).not.toContain("put one scenario in a folder");
+  expect(section).not.toContain("Known limit");
+
+  const row = read("docs/architecture.md").split("\n").find((line) => line.startsWith("| oneknock lab |")) ?? "";
+  for (const text of [
+    "#181",
+    "`--runs`",
+    "`LAB_RUNS`",
+    "/api/v1/alerts",
+    "`activeAlerts`",
+    "`LAB_QUIET_LIMIT_MS`",
+    "180000 ms",
+    "`startTime`",
+    "margin of 1000 ms",
+    "`modelNumberOf`",
+    "`runCount`",
+    "`rightRuns`",
+    "`modelNumbers`",
+    "`modelLowest`",
+    "`modelHighest`",
+    "`mixed`",
+    "`allRightScenarios`",
+    "780000 ms",
+  ]) {
+    expect(row, text).toContain(text);
+  }
+  expect(row).not.toContain("Known limit");
+
+  const product = read("docs/product.md");
+  for (const text of ["set number of times", "`--runs`", "the lowest and the highest number of the model", "right in each of their runs"]) {
+    expect(product, text).toContain(text);
+  }
+});

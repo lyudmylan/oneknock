@@ -24,6 +24,23 @@ export const modelKnockRule = (confidence: number, threshold: number): string =>
 /** The rule of a quiet message below the threshold of the model. */
 export const modelQuietRule = (confidence: number, threshold: number): string =>
   `${MODEL_RULE_START} ${confidence} is below the threshold ${threshold}`;
+/**
+ * The number of the model of a rule that `modelKnockRule` or `modelQuietRule` made, or undefined for another rule.
+ * It reads the first word after the start as the number and the last word as the threshold, and gives the number
+ * only when one of the two functions makes the same rule from them, so it holds no copy of their texts.
+ */
+export const modelNumberOf = (rule: string): number | undefined => {
+  if (!rule.startsWith(`${MODEL_RULE_START} `)) {
+    return undefined;
+  }
+  const words = rule.slice(MODEL_RULE_START.length + 1).split(" ");
+  const confidence = Number(words[0]);
+  const threshold = Number(words[words.length - 1]);
+  if (words[0] === "" || Number.isNaN(confidence) || Number.isNaN(threshold)) {
+    return undefined;
+  }
+  return rule === modelKnockRule(confidence, threshold) || rule === modelQuietRule(confidence, threshold) ? confidence : undefined;
+};
 /** The start of the rule of a knock when the cost limit of the day is reached. */
 export const COST_LIMIT_RULE_START = "the limit of the cost of the day is reached";
 /** The rule of a knock when the sum of the cost of the day is at the limit or above it. */
