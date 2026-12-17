@@ -145,6 +145,11 @@ class FakeLab implements Lab {
   async pause(ms: number) {
     this.log.push(`pause ${ms}`);
   }
+  /** The clock of the lab; a test can fix it (#186). */
+  clock: () => number = () => Date.now();
+  now() {
+    return this.clock();
+  }
 }
 
 function folderWith(files: Record<string, string>): string {
@@ -1235,4 +1240,203 @@ test("a wait for the lab service after its restart that passes its limit stops t
   } finally {
     server.close();
   }
+});
+
+// Each short fault ends before its alert can fire (#186).
+
+// intents/work-item-186.md, check 1
+test("a short fault with its own interval sends its requests at that interval and its after requests at the interval of the command", async () => {
+  const lab = new FakeLab(() => undefined);
+  const folder = folderWith({ "a.json": shortFault("a", 26, { intervalMs: 25 }) });
+  const { code } = await runWith(folder, lab, { waitMs: 60, intervalMs: 10 });
+  expect(code).toBe(0);
+  // The requests at 0 and 25, the stop at 26 after a step of 1, `end` one time, and then `after` each 10 to the end.
+  expect(steps(lab)).toEqual([
+    "restart",
+    "control POST /on",
+    "send GET /x",
+    "pause 25",
+    "send GET /x",
+    "pause 1",
+    "control POST /off",
+    "send GET /y",
+    "pause 10",
+    "send GET /y",
+    "pause 10",
+    "send GET /y",
+    "pause 10",
+    "send GET /y",
+    "pause 4",
+    "send GET /y",
+  ]);
+  expect(lab.log.filter((l) => l === "control POST /off")).toHaveLength(1);
+
+  // The read of the record before a pause that reaches the stop is left out, and a knock is still seen.
+  const knock = new FakeLab((c) => (c === "/x" ? "knock" : undefined));
+  const knocked = await runWith(folderWith({ "a.json": shortFault("a", 26, { intervalMs: 25 }) }), knock, { waitMs: 60, intervalMs: 10 });
+  expect(knocked.code).toBe(0);
+  expect(steps(knock)).toEqual(["restart", "control POST /on", "send GET /x", "control POST /off"]);
+  expect(JSON.parse(readFileSync(knocked.file, "utf8")).scenarios[0]).toMatchObject({ action: "knock" });
+
+  // Without the field, the fault sends as today, at the interval of the command.
+  const today = new FakeLab(() => undefined);
+  await runWith(folderWith({ "a.json": shortFault("a", 25) }), today, { waitMs: 30, intervalMs: 10 });
+  expect(steps(today)).toEqual([
+    "restart",
+    "control POST /on",
+    "send GET /x",
+    "pause 10",
+    "send GET /x",
+    "pause 10",
+    "send GET /x",
+    "pause 5",
+    "control POST /off",
+    "send GET /y",
+    "pause 5",
+    "send GET /y",
+  ]);
+  expect(readScenario("a.json", shortFault("a", 26, { intervalMs: 25 })).intervalMs).toBe(25);
+  expect(readScenario("b.json", shortFault("b", 25))).not.toHaveProperty("intervalMs");
+});
+
+// intents/work-item-186.md, check 2
+test("a wrong interval of a short fault stops the run and writes no result file", async () => {
+  const healthy = JSON.parse(scenario("h", "no-person", "healthy")) as Record<string, unknown>;
+  const defect = JSON.parse(scenario("d", "person", "defect")) as Record<string, unknown>;
+  const cases = [
+    shortFault("w", 26, { intervalMs: 2.5 }),
+    shortFault("w", 26, { intervalMs: 0 }),
+    shortFault("w", 26, { intervalMs: -5 }),
+    shortFault("w", 26, { intervalMs: "25" }),
+    shortFault("w", 26, { intervalMs: null }),
+    JSON.stringify({ ...healthy, intervalMs: 25 }),
+    JSON.stringify({ ...defect, intervalMs: 25 }),
+  ];
+  for (const text of cases) {
+    const lab = new FakeLab(() => undefined);
+    const folder = folderWith({ "ok.json": scenario("ok", "no-person", "healthy"), "wrong.json": text });
+    const { code, lines, file } = await runWith(folder, lab, { waitMs: 30, intervalMs: 10 });
+    expect(code, text).toBe(1);
+    expect(lines.join("\n"), text).toContain("wrong.json");
+    expect(lines.join("\n"), text).toContain('"intervalMs"');
+    expect(existsSync(file), text).toBe(false);
+    expect(lab.log, text).toEqual([]);
+  }
+});
+
+// intents/work-item-186.md, check 3
+test("each short fault of the repository sends its requests in two bursts more than one scrape apart and ends right after the second", async () => {
+  const folder = join(root, "lab", "scenarios");
+  for (const name of ["short-chaos-failures.json", "short-chaos-latency.json"]) {
+    const text = readFileSync(join(folder, name), "utf8");
+    const fault = readScenario(name, text);
+    expect(fault.state, name).toBe("short-fault");
+    expect(fault.answer, name).toBe("no-person");
+    expect(fault.after !== undefined, name).toBe(name === "short-chaos-failures.json");
+
+    const lab = new FakeLab(() => undefined);
+    const { code } = await runWith(folderWith({ [name]: text }), lab, { waitMs: 60000, intervalMs: 1000 });
+    expect(code, name).toBe(0);
+    const log = steps(lab);
+    const on = log.indexOf("control POST /chaos/enable");
+    const off = log.indexOf("control POST /chaos/disable");
+    expect(on, name).toBeGreaterThan(0);
+    expect(off, name).toBeGreaterThan(on);
+    expect(
+      log.filter((l) => l.startsWith("control")),
+      name,
+    ).toEqual(["control POST /chaos/enable", "control POST /chaos/disable"]);
+
+    // The steps between `start` and `end`: the groups of requests, and the time of the pauses before, between and
+    // after them.
+    const bursts: number[] = [];
+    const pauses: number[] = [0];
+    let inBurst = false;
+    for (const line of log.slice(on + 1, off)) {
+      if (line.startsWith("send ")) {
+        if (!inBurst) {
+          bursts.push(0);
+          pauses.push(0);
+          inBurst = true;
+        }
+        bursts[bursts.length - 1] = (bursts.at(-1) ?? 0) + 1;
+      } else {
+        expect(line, name).toMatch(/^pause \d+$/);
+        inBurst = false;
+        pauses[pauses.length - 1] = (pauses.at(-1) ?? 0) + Number(line.slice("pause ".length));
+      }
+    }
+    expect(bursts.length, name).toBe(2);
+    expect(bursts[0], name).toBeGreaterThan(0);
+    expect(bursts[1], name).toBe(bursts[0]);
+    if (name === "short-chaos-failures.json") {
+      // The share of the plan: the answers 503 of the second burst against at most 55 answers of `after`, one each
+      // second, at the end of the window, stay above 5 percent.
+      expect((bursts[1] ?? 0) / ((bursts[1] ?? 0) + 55), name).toBeGreaterThan(0.05);
+    }
+    // No pause before the first burst, more than one scrape plus the margin between the bursts, and at most the step
+    // of 1 ms of the plan before `end`.
+    expect(pauses, name).toHaveLength(3);
+    expect(pauses[0], name).toBe(0);
+    expect(pauses[1], name).toBeGreaterThanOrEqual(6000);
+    expect(pauses[2], name).toBeLessThanOrEqual(10);
+  }
+});
+
+// intents/work-item-186.md, check 4
+test("the result of a run of a short fault names the time when the fault ended and the start time of each alert of the run", async () => {
+  const ended = Date.parse("2026-12-16T10:00:00.000Z");
+  const later = (ms: number) => new Date(Date.now() + 60000 + ms).toISOString();
+  const first = later(0);
+  const second = later(5000);
+  const quiet = (startTime: string, rule = modelQuietRule(0.1, 0.5)): Written => ({ level: "quiet message", rule, startTime });
+  const answers: Record<string, Response> = {
+    // After the stop: three messages of two alerts.
+    "/y": [quiet(first, CLOSED_BEFORE_RESULT_RULE), quiet(second), quiet(first)],
+    "/d": "knock",
+  };
+  /** A lab whose clock gives the fixed time `ended` once the answer of the end request has come. */
+  const clocked = (respond: (current: string) => Response) => {
+    const lab = new FakeLab(respond);
+    let off: number | undefined;
+    lab.controlStatus = (request) => {
+      if (request.path === "/off") {
+        off = ended;
+      }
+      return 200;
+    };
+    lab.clock = () => off ?? ended - 3600000;
+    return lab;
+  };
+
+  const lab = clocked((c) => answers[c]);
+  const folder = folderWith({ "a.json": shortFault("a", 26, { intervalMs: 25 }), "b.json": scenario("d", "person", "defect", "/d") });
+  const { code, file } = await runWith(folder, lab, { waitMs: 60, intervalMs: 10 });
+  expect(code).toBe(0);
+  const result = JSON.parse(readFileSync(file, "utf8"));
+  const [fault, defect] = result.scenarios;
+  expect(fault.runs[0]).toMatchObject({ action: "no-knock", faultEndedAt: "2026-12-16T10:00:00.000Z", alertStartTimes: [first, second] });
+  // The fields of today keep their names, and the two fields come after them.
+  expect(Object.keys(fault.runs[0])).toEqual(["action", "right", "decidedBy", "modelJudged", "rules", "modelNumbers", "faultEndedAt", "alertStartTimes"]);
+  // A run of a defect gets neither field.
+  expect(defect.runs[0]).not.toHaveProperty("faultEndedAt");
+  expect(defect.runs[0]).not.toHaveProperty("alertStartTimes");
+
+  // A knock before the stop: the guard sends `end`, and the time is still the one after its answer.
+  const knock = clocked((c) => (c === "/x" ? { level: "knock", rule: RULE, startTime: first } : undefined));
+  const knocked = await runWith(folderWith({ "a.json": shortFault("a", 26, { intervalMs: 25 }) }), knock, { waitMs: 60, intervalMs: 10 });
+  expect(knocked.code).toBe(0);
+  expect(JSON.parse(readFileSync(knocked.file, "utf8")).scenarios[0].runs[0]).toMatchObject({
+    action: "knock",
+    faultEndedAt: "2026-12-16T10:00:00.000Z",
+    alertStartTimes: [first],
+  });
+
+  // A run with no message: no start time, and still the time of the end.
+  const silent = clocked(() => undefined);
+  const none = await runWith(folderWith({ "a.json": shortFault("a", 25) }), silent, { waitMs: 30, intervalMs: 10 });
+  expect(JSON.parse(readFileSync(none.file, "utf8")).scenarios[0].runs[0]).toMatchObject({
+    faultEndedAt: "2026-12-16T10:00:00.000Z",
+    alertStartTimes: [],
+  });
 });

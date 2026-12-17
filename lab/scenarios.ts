@@ -2,7 +2,9 @@
 // folder it starts the lab service again, sends the requests of the scenario, waits for the action of oneknock,
 // reads the record, and compares the action with the known answer. It writes the two counts as they are, and for
 // each scenario what decided its action: a rule, the model, the time limit, or an event that closed before a
-// judgement. A short fault is turned on by the scenario, stops after its time, and is turned off (#178).
+// judgement. A short fault is turned on by the scenario, stops after its time, and is turned off (#178); it can send
+// its requests at an interval of its own, and the result names the time when it ended and the start of each alert of
+// the run (#186).
 // Each scenario runs a set number of times (--runs, 1 by default); before each run the command waits until
 // Prometheus reports no alert that fires or is pending, and a run counts only the messages whose `startTime` is at
 // or after its start, so no alert of one run reaches the next (#181). Before that wait, after the new start of the
@@ -48,6 +50,11 @@ export interface Scenario {
   end?: LabRequest[];
   /** A short fault: the requests repeated from the stop to the end of the wait. */
   after?: LabRequest[];
+  /**
+   * A short fault: the pause between the repeats of `requests` while the fault is on, in milliseconds; with none, the
+   * interval of the command (#186).
+   */
+  intervalMs?: number;
 }
 
 /** One line of the record that this command reads: its level, the rule that decided it, and the start of its alert. */
@@ -88,6 +95,8 @@ export interface Lab {
   lastRuleEvaluation(): Promise<number | undefined>;
   /** Waits for the given number of milliseconds. */
   pause(ms: number): Promise<void>;
+  /** The time of now, in milliseconds since 1970: the time when the `end` requests of a short fault were sent. */
+  now(): number;
 }
 
 export interface Options {
@@ -129,6 +138,10 @@ export interface RunResult {
   rules: string[];
   /** The numbers of the model of the messages of the run, in their order. */
   modelNumbers: number[];
+  /** A short fault only: the time after the answer of the last `end` request, ISO 8601 in UTC (#186). */
+  faultEndedAt?: string;
+  /** A short fault only: the `startTime` of each alert of the messages of the run, each one time, in order (#186). */
+  alertStartTimes?: string[];
 }
 
 export interface ScenarioResult {
@@ -174,7 +187,7 @@ export interface Result {
 }
 
 const STATES: State[] = ["healthy", "defect", "downtime", "short-fault"];
-const FIELDS = ["name", "answer", "state", "requests", "start", "stopAfterMs", "end", "after"];
+const FIELDS = ["name", "answer", "state", "requests", "start", "stopAfterMs", "end", "after", "intervalMs"];
 
 /** Reads one scenario file; throws an error that names the file when it does not hold the format. */
 export function readScenario(file: string, text: string): Scenario {
@@ -232,6 +245,14 @@ export function readScenario(file: string, text: string): Scenario {
       fail('"stopAfterMs" must be a whole number above 0');
     }
   }
+  if (o.intervalMs !== undefined) {
+    if (o.state !== "short-fault") {
+      fail('"intervalMs" is allowed only in a "short-fault" scenario');
+    }
+    if (typeof o.intervalMs !== "number" || !Number.isInteger(o.intervalMs) || o.intervalMs <= 0) {
+      fail('"intervalMs" must be a whole number above 0');
+    }
+  }
   if (o.start !== undefined && o.state !== "short-fault") {
     // A start with no stop and no end could leave a fault on.
     fail('"start" is allowed only in a "short-fault" scenario');
@@ -258,6 +279,9 @@ export function readScenario(file: string, text: string): Scenario {
     }
     if (o.after !== undefined) {
       scenario.after = list("after");
+    }
+    if (o.intervalMs !== undefined) {
+      scenario.intervalMs = o.intervalMs as number;
     }
   }
   return scenario;
@@ -399,16 +423,37 @@ function ofRun(message: RecordedMessage, start: number): boolean {
 
 /**
  * Runs one scenario one time: gives its action and the messages of the record after its start whose alert started
- * in the run. Before the requests it waits until Prometheus has seen the lab service up after its restart, and then
- * for a quiet lab. Requests go on while the wait runs, so a defect keeps
- * showing. A short fault sends `start` one time, `requests` until `stopAfterMs`, `end` one time, and `after` until
- * the wait ends; `end` is sent also after a knock, a short wait or a failure.
+ * in the run, and for a short fault the time when `end` was sent. Before the requests it waits until Prometheus has
+ * seen the lab service up after its restart, and then for a quiet lab. Requests go on while the wait runs, so a
+ * defect keeps showing. A short fault sends `start` one time, `requests` until `stopAfterMs` (at its own `intervalMs`
+ * when it has one), `end` one time, and `after` until the wait ends; `end` is sent also after a knock, a short wait or
+ * a failure.
  */
 async function runScenario(
   scenario: Scenario,
   run: number,
   lab: Lab,
   options: Options,
+): Promise<{ action: Action; messages: RecordedMessage[]; faultEndedAt?: number }> {
+  const fault: { endedAt?: number } = {};
+  const outcome = await sendScenario(scenario, run, lab, options, fault);
+  return fault.endedAt === undefined ? outcome : { ...outcome, faultEndedAt: fault.endedAt };
+}
+
+/** Sends `end` one time and keeps the time after its last answer. */
+async function endFault(scenario: Scenario, lab: Lab, fault: { endedAt?: number }): Promise<void> {
+  for (const request of scenario.end ?? []) {
+    await control(scenario, request, lab);
+  }
+  fault.endedAt = lab.now();
+}
+
+async function sendScenario(
+  scenario: Scenario,
+  run: number,
+  lab: Lab,
+  options: Options,
+  fault: { endedAt?: number },
 ): Promise<{ action: Action; messages: RecordedMessage[] }> {
   await lab.restartService();
   await waitForService(scenario, run, Date.now(), lab, options);
@@ -434,23 +479,29 @@ async function runScenario(
     for (;;) {
       if (!ended && stopAfter !== undefined && waited >= stopAfter) {
         ended = true;
-        for (const request of scenario.end ?? []) {
-          await control(scenario, request, lab);
-        }
+        await endFault(scenario, lab, fault);
       }
       const repeated = stopAfter !== undefined && waited >= stopAfter ? (scenario.after ?? []) : scenario.requests;
       for (const request of repeated) {
         await lab.send(request);
       }
-      if (await knocked()) {
-        return { action: "knock", messages };
-      }
-      if (waited >= options.waitMs) {
-        return { action: "no-knock", messages };
-      }
-      // A pause does not pass the stop, so the fault ends at its time.
+      // A pause does not pass the stop, so the fault ends at its time. While the fault is on, its own interval holds.
       const toStop = !ended && stopAfter !== undefined ? stopAfter - waited : Infinity;
-      const step = Math.min(options.intervalMs, options.waitMs - waited, toStop);
+      const interval = !ended && scenario.intervalMs !== undefined ? scenario.intervalMs : options.intervalMs;
+      const step = Math.min(interval, options.waitMs - waited, toStop);
+      // A pause that reaches the stop follows the requests at once, with no read of the record before it, so `end`
+      // comes right after the last bad requests and a scrape has almost no time to see them while the fault is on
+      // (#186). A knock is then
+      // seen at the next read; the guard sends `end` in each case.
+      const endsFault = waited < options.waitMs && step === toStop;
+      if (!endsFault) {
+        if (await knocked()) {
+          return { action: "knock", messages };
+        }
+        if (waited >= options.waitMs) {
+          return { action: "no-knock", messages };
+        }
+      }
       await lab.pause(step);
       waited += step;
     }
@@ -461,11 +512,7 @@ async function runScenario(
     // The guards: a fault is not left on and a stopped container is started again. The first error stays.
     const guards: (() => Promise<void>)[] = [];
     if (!ended) {
-      guards.push(async () => {
-        for (const request of scenario.end ?? []) {
-          await control(scenario, request, lab);
-        }
-      });
+      guards.push(() => endFault(scenario, lab, fault));
     }
     if (scenario.state === "downtime") {
       guards.push(() => lab.startService());
@@ -516,11 +563,19 @@ export async function runScenarios(scenarios: Scenario[], lab: Lab, options: Opt
   for (const scenario of scenarios) {
     const runs: RunResult[] = [];
     for (let run = 1; run <= count; run++) {
-      const { action, messages } = await runScenario(scenario, run, lab, options);
+      const { action, messages, faultEndedAt } = await runScenario(scenario, run, lab, options);
       const right = (scenario.answer === "person") === (action === "knock");
       const decided = decide(action, messages);
       const modelNumbers = decided.rules.map(modelNumberOf).filter((n): n is number => n !== undefined);
-      runs.push({ action, right, ...decided, modelNumbers });
+      const result: RunResult = { action, right, ...decided, modelNumbers };
+      if (scenario.state === "short-fault") {
+        // So a reader sees that the fault ended before each alert of the run started (#186).
+        if (faultEndedAt !== undefined) {
+          result.faultEndedAt = new Date(faultEndedAt).toISOString();
+        }
+        result.alertStartTimes = [...new Set(messages.map((message) => message.startTime))];
+      }
+      runs.push(result);
     }
     rows.push(rowOf(scenario, runs));
   }
@@ -767,6 +822,7 @@ export function realLab(settings: RealSettings, root: string): Lab {
       return earliest;
     },
     pause: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => Date.now(),
   };
 }
 
