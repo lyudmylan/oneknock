@@ -421,6 +421,7 @@ test("the README publishes the counts of the lab run of 2026-12-17 and says that
     "Right runs: 17 of 18.",
     "Scenarios right in each of their 3 runs: 5 of 6.",
     "The limit of zero holds for false negatives and does not hold for false positives: one knock in 18 runs did not need a person.",
+    "So by the measure of `docs/product.md` the first version is not done",
   ]) {
     expect(part, text).toContain(text);
   }
