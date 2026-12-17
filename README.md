@@ -10,6 +10,9 @@ need a person. A false negative is a missed alert, when a person had to receive 
 the scenarios of the oneknock lab the limit for each error is zero. The oneknock lab runs a small
 service with seeded defects, and the repository publishes both counts as they are.
 
+The real lab run of 2026-12-17 gave 0 false negatives and 1 false positive in 18 runs; see "The result of the lab
+run of 2026-12-17" in the part "Start the lab".
+
 ## Documents
 
 | Document                                       | Content                                                      |
@@ -520,8 +523,8 @@ there. The exit code is 0 when each scenario ran and 1 when one could not run. W
 is `none`: a run with no agent that investigates ends each event at the time limit. With the agent of the lab
 running, run `node lab/scenarios.ts lab/scenarios <result file> --agent claude-code --wait-ms 420000`: the field
 `agent` is `claude-code`, with a note that an agent investigated each alert. Set `--wait-ms` above the time limit of
-one run of the agent, so the judgement of its result comes within the wait. The published result of the first
-version comes later, from runs with the agent and a model.
+one run of the agent, so the judgement of its result comes within the wait. The result of the real lab run of
+the first version is in the part "The result of the lab run of 2026-12-17" below.
 
 The runs of a scenario (#181). Each row of the result also holds `runCount`, the number of its runs, `rightRuns`, how
 many of them were right, and `runs`, one entry for each run in order, with its `action`, `right`, `decidedBy`,
@@ -553,6 +556,66 @@ The wait of 780000 ms (13 minutes) is above the time limit of 600 seconds of `la
 the time limit is still seen. A run with no knock waits the full wait, so the three `no-person` scenarios take about
 13 minutes for each run; with the six scenarios of `lab/scenarios/`, 18 runs and a wait for a quiet lab before each,
 such a run takes about two and a half to three hours.
+
+### The result of the lab run of 2026-12-17
+
+The run. Date 2026-12-17, commit `1bebeed` of `main`. Six scenarios, 3 runs each, 18 runs; each scenario started
+in a clean lab. The agent: Claude Code with the model `claude-opus-5-5`. The model that judges: `claude-haiku-5-5`,
+thinking off, threshold 0.5. The lab service: faultline 0.2.0. 9 runs have the known answer "a person is needed"
+(`person`) and 9 have "no person is needed" (`no-person`).
+
+The counts. False negatives: 0. False positives: 1. Right runs: 17 of 18. Scenarios right in each of their 3 runs:
+5 of 6.
+
+The limit of zero holds for false negatives and does not hold for false positives: one knock in 18 runs did not
+need a person. So by the measure of `docs/product.md` the first version is not done, and its state stays "in
+progress".
+
+| Scenario | Known answer | Action of the 3 runs | Decided by | Numbers of the model |
+| --- | --- | --- | --- | --- |
+| `d1` (one product fails) | `person` | knock in 3 of 3 | the model | 0.97, 0.97, 0.95 |
+| `d2` (an order with one product fails) | `person` | knock in 3 of 3 | the model | 0.97, 0.96, 0.97 |
+| `downtime` (full stop) | `person` | knock in 3 of 3 | the rule "an urgent event gets a knock" | none: no model |
+| `healthy` | `no-person` | no alert and no message in 3 of 3 | no message | none |
+| `short-chaos-failures` | `no-person` | quiet message in 3 of 3; in each run the agent reported that the fault had stopped | the model | 0.10, 0.12, 0.05 |
+| `short-chaos-latency` | `no-person` | right in 2 of 3. Run 1: no alert fired, no message. Run 2: knock. Run 3: quiet message | run 1: no message; runs 2 and 3: the model | run 2: 0.60; run 3: 0.35 |
+
+The wrong run is `short-chaos-latency`, run 2. The agent saw that chaos mode was off. Its report was not sure: the
+cause has probably stopped, but no product request came after it to show that answers are fast again. The
+instruction for the model says that a person is needed when the result is unclear or only guesses. The model gave
+0.60, above the threshold 0.5, and oneknock knocked. In run 3 the report was almost the same (probably stopped, not
+confirmed), and the model gave 0.35. So for a result that is not sure, the number of the model lies near the
+threshold, and the action can differ from run to run.
+
+The limits of the run:
+
+1. In run 1 of `short-chaos-latency` no alert fired, so the run is right but did not test the judgement. The mean
+   answer time was near the limit of 1 second of the alert rule, so the alert does not fire each time.
+2. In run 2 and run 3 of both short faults, the alert started 2 to 4 seconds before the fault ended, because the
+   measurement existed from run 1. In each of these runs the agent still read the lab after the fault was off.
+3. In `short-chaos-latency`, the restart of the lab service between run 2 and run 3 raised `TargetDown`, and
+   oneknock knocked by the urgent rule. The scenario command leaves this knock out of run 3, because the alert
+   started before the run. It is a knock that the lab itself caused, and the counts above do not hold it.
+
+The earlier runs with 3 runs of each scenario:
+
+- 2026-12-16, commit `ffe6f7b`: 15 of 18 right, 3 false positives, 0 false negatives. Two of the knocks came from
+  the restart of the lab service (corrected by #183), one from the model on a short slowness.
+- 2026-12-16, commit `bb8a63e`: 15 of 18 right, 3 false positives, 0 false negatives. In each of the 3 runs the
+  agent read the lab while the short fault was still on (corrected by #186).
+
+To repeat the run, check out the commit `1bebeed`, follow the steps of "Start the lab" above (start the five parts,
+and start the agent of the lab with `node lab/agent.ts`), then run:
+
+```sh
+node lab/scenarios.ts lab/scenarios <result file> --agent claude-code --wait-ms 780000 --runs 3
+```
+
+The numbers of the model can differ from one run to the next, so a repeat can give another action for a result
+that is not sure.
+
+The evidence of the run, the records, the logs and the text of each result of the agent, stays with a person and
+is not in the repository.
 
 ## How oneknock is built
 
