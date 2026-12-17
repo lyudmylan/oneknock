@@ -1,5 +1,5 @@
 // The documents of the lab: how to start it and what each part does.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "vitest";
@@ -391,4 +391,120 @@ test("the documents say that each short fault ends before its alert can fire", (
   expect(row).not.toContain("for 15000 ms of `GET /products/1`");
 
   expect(read("docs/product.md")).toContain("each short fault ends before its alert can fire");
+});
+
+// intents/work-item-188.md: the part of the README with the result of the lab run of 2026-12-17.
+const resultPart = (): string =>
+  (read("README.md").split("### The result of the lab run of 2026-12-17\n")[1]?.split("\n## ")[0] ?? "").replace(/\s+/g, " ");
+
+// intents/work-item-188.md, check 1
+test("the README publishes the counts of the lab run of 2026-12-17 and says that the limit of zero does not hold for false positives", () => {
+  const readme = read("README.md");
+  const start = readme.split("## Start the lab")[1]?.split("\n## ")[0] ?? "";
+  // The part is inside "Start the lab", right after "Run the lab scenarios".
+  const headings = start.split("\n").filter((line) => line.startsWith("### "));
+  expect(headings.indexOf("### The result of the lab run of 2026-12-17")).toBe(
+    headings.indexOf("### Run the lab scenarios") + 1,
+  );
+  const part = resultPart();
+  for (const text of [
+    "2026-12-17",
+    "commit `1bebeed` of `main`",
+    "Six scenarios, 3 runs each, 18 runs",
+    "each scenario started in a clean lab",
+    "Claude Code with the model `claude-opus-5-5`",
+    "`claude-haiku-5-5`, thinking off, threshold 0.5",
+    "faultline 0.2.0",
+    "9 runs have the known answer \"a person is needed\" (`person`) and 9 have \"no person is needed\" (`no-person`)",
+    "False negatives: 0.",
+    "False positives: 1.",
+    "Right runs: 17 of 18.",
+    "Scenarios right in each of their 3 runs: 5 of 6.",
+    "The limit of zero holds for false negatives and does not hold for false positives: one knock in 18 runs did not need a person.",
+  ]) {
+    expect(part, text).toContain(text);
+  }
+});
+
+// intents/work-item-188.md, check 2
+test("the README result of the lab run has one row for each scenario with its action and the numbers of the model", () => {
+  const part = read("README.md").split("### The result of the lab run of 2026-12-17\n")[1]?.split("\n## ")[0] ?? "";
+  const rows = part.split("\n").filter((line) => line.startsWith("| `"));
+  const names = readdirSync(join(root, "lab", "scenarios"))
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => file.replace(/\.json$/, ""));
+  expect(names).toHaveLength(6);
+  expect(rows).toHaveLength(names.length);
+  const row = (name: string): string => rows.find((line) => line.startsWith(`| \`${name}\``)) ?? "";
+  for (const name of names) {
+    const answer = (JSON.parse(read(`lab/scenarios/${name}.json`)) as { answer: string }).answer;
+    expect(row(name), name).toContain(`| \`${answer}\` |`);
+  }
+  expect(row("d1")).toContain("knock in 3 of 3 | the model | 0.97, 0.97, 0.95 |");
+  expect(row("d2")).toContain("knock in 3 of 3 | the model | 0.97, 0.96, 0.97 |");
+  expect(row("downtime")).toContain("knock in 3 of 3 | the rule \"an urgent event gets a knock\" | none: no model |");
+  expect(row("healthy")).toContain("no alert and no message in 3 of 3 | no message |");
+  expect(row("short-chaos-failures")).toContain("quiet message in 3 of 3");
+  expect(row("short-chaos-failures")).toContain("the agent reported that the fault had stopped | the model | 0.10, 0.12, 0.05 |");
+  const latency = row("short-chaos-latency");
+  for (const text of ["right in 2 of 3", "Run 1: no alert fired, no message", "Run 2: knock", "Run 3: quiet message", "run 2: 0.60; run 3: 0.35"]) {
+    expect(latency, text).toContain(text);
+  }
+});
+
+// intents/work-item-188.md, check 3
+test("the README result of the lab run names the wrong run with its cause and the three limits of the run", () => {
+  const part = resultPart();
+  for (const text of [
+    "The wrong run is `short-chaos-latency`, run 2.",
+    "The agent saw that chaos mode was off.",
+    "Its report was not sure: the cause has probably stopped, but no product request came after it to show that answers are fast again.",
+    "a person is needed when the result is unclear or only guesses",
+    "The model gave 0.60, above the threshold 0.5, and oneknock knocked.",
+    "the model gave 0.35",
+    "the number of the model lies near the threshold, and the action can differ from run to run",
+    "1. In run 1 of `short-chaos-latency` no alert fired, so the run is right but did not test the judgement.",
+    "near the limit of 1 second of the alert rule",
+    "2. In run 2 and run 3 of both short faults, the alert started 2 to 4 seconds before the fault ended, because the measurement existed from run 1.",
+    "the agent still read the lab after the fault was off",
+    "3. In `short-chaos-latency`, the restart of the lab service between run 2 and run 3 raised `TargetDown`, and oneknock knocked by the urgent rule.",
+    "the counts above do not hold it",
+  ]) {
+    expect(part, text).toContain(text);
+  }
+});
+
+// intents/work-item-188.md, check 4
+test("the README result of the lab run says how to repeat it, the earlier runs and where the evidence is", () => {
+  const part = resultPart();
+  for (const text of [
+    "node lab/agent.ts",
+    "node lab/scenarios.ts lab/scenarios <result file> --agent claude-code --wait-ms 780000 --runs 3",
+    "check out the commit `1bebeed`",
+    "The numbers of the model can differ from one run to the next",
+    "2026-12-16, commit `ffe6f7b`: 15 of 18 right, 3 false positives, 0 false negatives.",
+    "(corrected by #183), one from the model on a short slowness",
+    "2026-12-16, commit `bb8a63e`: 15 of 18 right, 3 false positives, 0 false negatives.",
+    "the agent read the lab while the short fault was still on (corrected by #186)",
+    "stays with a person and is not in the repository",
+  ]) {
+    expect(part, text).toContain(text);
+  }
+});
+
+// intents/work-item-188.md, check 5
+test("the documents no longer say that the result of the lab comes later and keep the limit of zero", () => {
+  for (const name of ["README.md", "docs/product.md", "docs/architecture.md"]) {
+    expect(read(name).replace(/\s+/g, " "), name).not.toContain("The published result of the first version comes later");
+  }
+  const readme = read("README.md");
+  const opening = (readme.split("\n## ")[0] ?? "").replace(/\s+/g, " ");
+  expect(opening).toContain("0 false negatives and 1 false positive in 18 runs");
+  expect(opening).toContain("\"The result of the lab run of 2026-12-17\"");
+  const scenarios = (readme.split("### Run the lab scenarios")[1]?.split("\n### ")[0] ?? "").replace(/\s+/g, " ");
+  expect(scenarios).toContain("\"The result of the lab run of 2026-12-17\"");
+  expect(readme).toContain("\nThe first version is in progress.\n");
+  const product = read("docs/product.md").replace(/\s+/g, " ");
+  expect(product).toContain("the limit for each error is zero");
+  expect(product).toContain("It is done when oneknock runs every lab scenario from alert to action, the count of each error is zero");
 });
